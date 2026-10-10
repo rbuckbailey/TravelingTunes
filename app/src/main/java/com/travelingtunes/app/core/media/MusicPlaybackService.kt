@@ -412,9 +412,10 @@ class MusicPlaybackService : MediaLibraryService() {
             .setSessionActivity(sessionActivityPendingIntent)
             .build()
         addSession(session)
+        AutoArtworkCache.clearCache(applicationContext)
         sharedSession = session
 
-        serviceScope.launch {
+        serviceScope.launch(Dispatchers.Main) {
             val playbackManager = PlaybackManager.getInstance(applicationContext, settingsDataStore, musicDatabase)
             combine(
                 playbackManager.repeatMode,
@@ -427,33 +428,31 @@ class MusicPlaybackService : MediaLibraryService() {
                 currentAutoDisplaySettings = settings
                 AutoArtworkCache.clearCache(applicationContext)
 
-                withContext(Dispatchers.Main) {
-                    sharedSession?.let { session ->
-                        val p = session.player
-                        val currentSong = playbackManager.currentSong.value
-                        if (p != null && currentSong != null && p.mediaItemCount > 0) {
-                            val currentIndex = p.currentMediaItemIndex
-                            val updatedItem = songToMediaItem(
-                                song = currentSong,
-                                context = applicationContext,
-                                includeArtworkData = true,
-                                safeZoneRatio = settings.autoSafeZoneRatio,
-                                paddingModeStr = settings.autoArtPaddingMode
-                            )
-                            try {
-                                p.replaceMediaItem(currentIndex, updatedItem)
-                            } catch (_: Exception) {}
-                        }
-                        updateCustomLayout(session, bindings, settings, repeatMode, shuffleMode)
-                        notifyAutoChildrenChanged(session)
+                sharedSession?.let { session ->
+                    val p = session.player
+                    val currentSong = playbackManager.currentSong.value
+                    if (p != null && currentSong != null && p.mediaItemCount > 0) {
+                        val currentIndex = p.currentMediaItemIndex
+                        val updatedItem = songToMediaItem(
+                            song = currentSong,
+                            context = applicationContext,
+                            includeArtworkData = true,
+                            safeZoneRatio = settings.autoSafeZoneRatio,
+                            paddingModeStr = settings.autoArtPaddingMode
+                        )
+                        try {
+                            p.replaceMediaItem(currentIndex, updatedItem)
+                        } catch (_: Exception) {}
                     }
+                    updateCustomLayout(session, bindings, settings, repeatMode, shuffleMode)
+                    notifyAutoChildrenChanged(session)
                 }
             }.collect {}
         }
 
         var lastNotifiedPlaylistIds: List<Long> = emptyList()
 
-        serviceScope.launch {
+        serviceScope.launch(Dispatchers.Main) {
             val playbackManager = PlaybackManager.getInstance(applicationContext, settingsDataStore, musicDatabase)
             combine(
                 playbackManager.currentSong,
@@ -464,10 +463,8 @@ class MusicPlaybackService : MediaLibraryService() {
                 if (playlistChanged) {
                     lastNotifiedPlaylistIds = newPlaylistIds
                 }
-                withContext(Dispatchers.Main) {
-                    sharedSession?.let { session ->
-                        notifyAutoChildrenChanged(session, notifyQueueOnlyOnChanged = true, playlistChanged = playlistChanged)
-                    }
+                sharedSession?.let { session ->
+                    notifyAutoChildrenChanged(session, notifyQueueOnlyOnChanged = true, playlistChanged = playlistChanged)
                 }
             }.collect {}
         }
@@ -1292,7 +1289,18 @@ class MusicPlaybackService : MediaLibraryService() {
                         val rawSongs = if (currentQueue.isNotEmpty()) currentQueue else getAllSongsHelper()
                         val pagedSongs = paginateDomainList(rawSongs)
                         val ratio = getEffectiveAutoSafeZoneRatio(autoDisplaySettings, params?.extras, browser.connectionHints)
-                        items.addAll(pagedSongs.map { songToMediaItem(it, applicationContext, showArt, isForAuto = true, safeZoneRatio = ratio, paddingModeStr = autoDisplaySettings.autoArtPaddingMode) })
+                        items.addAll(pagedSongs.map {
+                            songToMediaItem(
+                                song = it,
+                                context = applicationContext,
+                                showAlbumArt = showArt,
+                                isForAuto = true,
+                                safeZoneRatio = ratio,
+                                paddingModeStr = autoDisplaySettings.autoArtPaddingMode,
+                                extras = params?.extras,
+                                connectionHints = browser.connectionHints
+                            )
+                        })
                     }
                     "category_picker" -> {
                         val pickerItems = listOf(shuffleAllItem, categorySongs, categoryAlbums, categoryArtists, categoryGenres, categoryFolders)
@@ -1302,7 +1310,18 @@ class MusicPlaybackService : MediaLibraryService() {
                         val songs = getAllSongsHelper()
                         val pagedSongs = paginateDomainList(songs)
                         val ratio = getEffectiveAutoSafeZoneRatio(autoDisplaySettings, params?.extras, browser.connectionHints)
-                        items.addAll(pagedSongs.map { songToMediaItem(it, applicationContext, showArt, isForAuto = true, safeZoneRatio = ratio, paddingModeStr = autoDisplaySettings.autoArtPaddingMode) })
+                        items.addAll(pagedSongs.map {
+                            songToMediaItem(
+                                song = it,
+                                context = applicationContext,
+                                showAlbumArt = showArt,
+                                isForAuto = true,
+                                safeZoneRatio = ratio,
+                                paddingModeStr = autoDisplaySettings.autoArtPaddingMode,
+                                extras = params?.extras,
+                                connectionHints = browser.connectionHints
+                            )
+                        })
                     }
                     "category_albums" -> {
                         val dbAlbums = musicDatabase.getAlbums()
@@ -1768,12 +1787,20 @@ class MusicPlaybackService : MediaLibraryService() {
 
 private val artworkBytesCache = android.util.LruCache<Long, ByteArray>(30)
 
-fun processAutoArtworkBytes(bytes: ByteArray, stretchArt: Boolean): ByteArray {
+fun processAutoArtworkBytes(
+    bytes: ByteArray,
+    stretchArt: Boolean,
+    panelType: AutoPanelType = AutoPanelType.SMALL_PORTRAIT
+): ByteArray {
     if (bytes.isEmpty()) return bytes
+    if (panelType == AutoPanelType.FULL_LANDSCAPE) {
+        return bytes
+    }
     val bmp = com.travelingtunes.app.feature.player.decodeSampledBitmapFromByteArray(bytes, 800, 800) ?: return bytes
     val mode = if (stretchArt) ArtCropFillMode.STRETCH else ArtCropFillMode.FILL
-    val canvasBmp = ArtCropFillHelper.processAutoDashboardCanvas(
+    val canvasBmp = ArtCropFillHelper.processAutoArtworkForPanel(
         original = bmp,
+        panelType = panelType,
         mode = mode,
         canvasDim = 800
     )
@@ -1782,8 +1809,18 @@ fun processAutoArtworkBytes(bytes: ByteArray, stretchArt: Boolean): ByteArray {
     return stream.toByteArray()
 }
 
-fun getArtworkBytesForSong(context: Context, song: Song, stretchArt: Boolean = false): ByteArray? {
-    val cachedBytes = artworkBytesCache[song.id]
+fun getArtworkBytesForSong(
+    context: Context,
+    song: Song,
+    stretchArt: Boolean = false,
+    panelType: AutoPanelType? = null,
+    safeZoneRatio: Float = 0.60f
+): ByteArray? {
+    val effectivePanelType = panelType ?: ArtCropFillHelper.determineAutoPanelType(
+        safeZoneRatio = safeZoneRatio
+    )
+    val cacheKey = song.id xor (effectivePanelType.ordinal.toLong() shl 32)
+    val cachedBytes = artworkBytesCache[cacheKey]
     if (cachedBytes != null && cachedBytes.isNotEmpty()) {
         return cachedBytes
     }
@@ -1792,8 +1829,8 @@ fun getArtworkBytesForSong(context: Context, song: Song, stretchArt: Boolean = f
         if (downloadedFile != null) {
             val bytes = downloadedFile.readBytes()
             if (bytes.isNotEmpty()) {
-                val resultBytes = processAutoArtworkBytes(bytes, stretchArt)
-                if (resultBytes.isNotEmpty()) artworkBytesCache.put(song.id, resultBytes)
+                val resultBytes = processAutoArtworkBytes(bytes, stretchArt, effectivePanelType)
+                if (resultBytes.isNotEmpty()) artworkBytesCache.put(cacheKey, resultBytes)
                 return resultBytes
             }
         }
@@ -1807,8 +1844,8 @@ fun getArtworkBytesForSong(context: Context, song: Song, stretchArt: Boolean = f
                 context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             }
             if (bytes != null && bytes.isNotEmpty()) {
-                val resultBytes = processAutoArtworkBytes(bytes, stretchArt)
-                if (resultBytes.isNotEmpty()) artworkBytesCache.put(song.id, resultBytes)
+                val resultBytes = processAutoArtworkBytes(bytes, stretchArt, effectivePanelType)
+                if (resultBytes.isNotEmpty()) artworkBytesCache.put(cacheKey, resultBytes)
                 return resultBytes
             }
         }
@@ -1830,8 +1867,8 @@ fun getArtworkBytesForSong(context: Context, song: Song, stretchArt: Boolean = f
 
         if (targetFile != null) {
             val bytes = targetFile.readBytes()
-            val resultBytes = processAutoArtworkBytes(bytes, stretchArt)
-            if (resultBytes.isNotEmpty()) artworkBytesCache.put(song.id, resultBytes)
+            val resultBytes = processAutoArtworkBytes(bytes, stretchArt, effectivePanelType)
+            if (resultBytes.isNotEmpty()) artworkBytesCache.put(cacheKey, resultBytes)
             return resultBytes
         }
 
@@ -1840,8 +1877,8 @@ fun getArtworkBytesForSong(context: Context, song: Song, stretchArt: Boolean = f
             mmr.setDataSource(context, song.contentUri)
             val rawBytes = mmr.embeddedPicture
             if (rawBytes != null && rawBytes.isNotEmpty()) {
-                val resultBytes = processAutoArtworkBytes(rawBytes, stretchArt)
-                if (resultBytes.isNotEmpty()) artworkBytesCache.put(song.id, resultBytes)
+                val resultBytes = processAutoArtworkBytes(rawBytes, stretchArt, effectivePanelType)
+                if (resultBytes.isNotEmpty()) artworkBytesCache.put(cacheKey, resultBytes)
                 resultBytes
             } else null
         } catch (_: Exception) {
@@ -1911,10 +1948,31 @@ fun songToMediaItem(
     stretchArt: Boolean = false,
     isForAuto: Boolean = true,
     safeZoneRatio: Float = MusicPlaybackService.currentAutoDisplaySettings.autoSafeZoneRatio,
-    paddingModeStr: String = MusicPlaybackService.currentAutoDisplaySettings.autoArtPaddingMode
+    paddingModeStr: String = MusicPlaybackService.currentAutoDisplaySettings.autoArtPaddingMode,
+    surfaceContainer: SurfaceContainer? = null,
+    configuration: android.content.res.Configuration? = null,
+    extras: Bundle? = null,
+    connectionHints: Bundle? = null,
+    hasMapsSuggestions: Boolean = false,
+    panelType: AutoPanelType? = null
 ): MediaItem {
-    val autoArtUri = if (showAlbumArt && context != null) {
-        AutoArtworkCache.getAutoArtwork(context, song, safeZoneRatio, paddingModeStr)
+    val effectivePanelType = panelType ?: ArtCropFillHelper.determineAutoPanelType(
+        surfaceContainer = surfaceContainer,
+        configuration = configuration,
+        extras = extras,
+        connectionHints = connectionHints,
+        hasMapsSuggestions = hasMapsSuggestions,
+        safeZoneRatio = safeZoneRatio
+    )
+
+    val autoArtUri = if (showAlbumArt && includeArtworkData && context != null) {
+        AutoArtworkCache.getAutoArtwork(
+            context = context,
+            song = song,
+            panelType = effectivePanelType,
+            paddingModeStr = paddingModeStr,
+            safeZoneRatio = safeZoneRatio
+        )
     } else null
 
     val songUriStr = song.artworkUri?.toString() ?: ""
@@ -1922,7 +1980,7 @@ fun songToMediaItem(
             songUriStr.contains("art_downloaded") ||
             songUriStr.contains("art_custom")
 
-    val downloadedFile = if (showAlbumArt && context != null && (song.artworkUri == null || isDownloadedOrCustomRef)) {
+    val downloadedFile = if (showAlbumArt && includeArtworkData && context != null && (song.artworkUri == null || isDownloadedOrCustomRef)) {
         if (song.artworkUri != null && song.artworkUri.scheme == "file" && song.artworkUri.path != null) {
             val f = File(song.artworkUri.path!!)
             if (f.exists()) f else AlbumArtDownloader.getDownloadedArtworkFile(context, song.artist, song.album)
@@ -1967,12 +2025,12 @@ fun songToMediaItem(
         }
     }
 
-    if (artUri != null && context != null) {
+    if (includeArtworkData && artUri != null && context != null) {
         grantAutoUriPermissions(context, artUri)
     }
 
     val artBytes = if (includeArtworkData && showAlbumArt && context != null) {
-        getArtworkBytesForSong(context, song, stretchArt)
+        getArtworkBytesForSong(context, song, stretchArt, effectivePanelType, safeZoneRatio)
     } else null
 
     val metadata = MediaMetadata.Builder()

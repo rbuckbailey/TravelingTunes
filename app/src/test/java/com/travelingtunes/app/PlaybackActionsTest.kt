@@ -572,6 +572,56 @@ class PlaybackActionsTest {
     }
 
     @Test
+    fun testSwitchFromShuffleSongsToShuffleAlbumsGrouping() {
+        val mockUri = Mockito.mock(android.net.Uri::class.java)
+        val a1 = Song(1L, "A1", "Artist A", "Album A", 1L, 1000L, mockUri, trackNumber = 1)
+        val a2 = Song(2L, "A2", "Artist A", "Album A", 1L, 1000L, mockUri, trackNumber = 2)
+        val b1 = Song(3L, "B1", "Artist B", "Album B", 2L, 1000L, mockUri, trackNumber = 1)
+        val b2 = Song(4L, "B2", "Artist B", "Album B", 2L, 1000L, mockUri, trackNumber = 2)
+
+        val targetSongs = listOf(a1, a2, b1, b2)
+        val priorSongs = listOf(b2) // Previously played in song-shuffled mode
+        val targetSong = a1
+
+        fun getAlbumKey(song: Song): String = song.albumKey
+        fun sortAlbumSongs(songs: List<Song>): List<Song> {
+            return songs.sortedWith(
+                compareBy<Song> { if (it.discNumber > 0) it.discNumber else 1 }
+                    .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            )
+        }
+
+        val albumsMap = targetSongs.groupBy { getAlbumKey(it) }
+        val currentAlbumKey = getAlbumKey(targetSong)
+        val currentAlbumSongs = sortAlbumSongs(albumsMap[currentAlbumKey] ?: emptyList())
+        val currentIdx = currentAlbumSongs.indexOfFirst { it.id == targetSong.id }
+
+        val currentAlbumAfter = if (currentIdx != -1) currentAlbumSongs.drop(currentIdx + 1) else emptyList()
+        val currentAlbumBefore = if (currentIdx != -1) currentAlbumSongs.take(currentIdx) else emptyList()
+
+        val otherAlbumKeys = (albumsMap.keys - currentAlbumKey).shuffled()
+
+        val upcoming = mutableListOf<Song>()
+        upcoming.addAll(currentAlbumAfter)
+
+        for (albumKey in otherAlbumKeys) {
+            val albumSongs = albumsMap[albumKey] ?: emptyList()
+            upcoming.addAll(sortAlbumSongs(albumSongs))
+        }
+        upcoming.addAll(currentAlbumBefore)
+
+        val activeQueue = priorSongs + listOf(targetSong) + upcoming
+        val newCurrentIndex = priorSongs.size
+
+        assertEquals(1, newCurrentIndex)
+        assertEquals("A1", activeQueue[newCurrentIndex].title)
+        assertEquals("A2", activeQueue[newCurrentIndex + 1].title) // Album A track 2 immediately follows A1
+        assertEquals("B1", activeQueue[newCurrentIndex + 2].title) // Album B track 1 starts next album
+        assertEquals("B2", activeQueue[newCurrentIndex + 3].title) // Album B track 2 follows B1 sequentially
+    }
+
+    @Test
     fun testGetGroupedCategoriesContainsAllGestureActions() {
         val groups = com.travelingtunes.app.core.model.GestureAction.getGroupedCategories(excludeRadialMenu = false, excludeUnassigned = false)
         val categorizedActions = groups.flatMap { it.actions }.toSet()

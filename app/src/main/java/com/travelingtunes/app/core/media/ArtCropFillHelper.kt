@@ -31,6 +31,23 @@ enum class ArtCropFillMode(val displayName: String, val description: String) {
     BLUR("Blurred Art", "Pads space with a blurred artwork background")
 }
 
+data class SurfaceContainer(
+    val width: Int = 0,
+    val height: Int = 0,
+    val dpi: Int = 0
+)
+
+data class CarContext(
+    val configuration: android.content.res.Configuration? = null,
+    val surfaceContainer: SurfaceContainer? = null
+)
+
+enum class AutoPanelType {
+    FULL_LANDSCAPE,
+    SMALL_PORTRAIT,
+    SMALL_PORTRAIT_MAPS
+}
+
 object ArtCropFillHelper {
 
     fun isNonSquare(bitmap: Bitmap?): Boolean {
@@ -202,11 +219,92 @@ object ArtCropFillHelper {
         }
     }
 
+    fun determineAutoPanelType(
+        surfaceContainer: SurfaceContainer? = null,
+        configuration: android.content.res.Configuration? = null,
+        extras: android.os.Bundle? = null,
+        connectionHints: android.os.Bundle? = null,
+        hasMapsSuggestions: Boolean = false,
+        safeZoneRatio: Float = 0.60f,
+        smallPanelHeightThresholdPx: Int = 400
+    ): AutoPanelType {
+        val sizeHintPx = when {
+            extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")
+            extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")
+            extras?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true -> extras.getInt("EXTRA_MEDIA_ART_SIZE_HINT_PX")
+            connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true -> connectionHints.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")
+            connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true -> connectionHints.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")
+            connectionHints?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true -> connectionHints.getInt("EXTRA_MEDIA_ART_SIZE_HINT_PX")
+            else -> -1
+        }
+
+        if (sizeHintPx > 320) {
+            return AutoPanelType.FULL_LANDSCAPE
+        } else if (sizeHintPx in 1..320) {
+            return if (hasMapsSuggestions) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
+        }
+
+        if (surfaceContainer != null && surfaceContainer.width > 0 && surfaceContainer.height > 0) {
+            val isLandscapeSurface = surfaceContainer.width >= surfaceContainer.height
+            if (isLandscapeSurface) return AutoPanelType.FULL_LANDSCAPE
+
+            val isMapsCutoff = hasMapsSuggestions || surfaceContainer.height < smallPanelHeightThresholdPx
+            return if (isMapsCutoff) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
+        }
+
+        if (configuration != null) {
+            if (configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+                return AutoPanelType.FULL_LANDSCAPE
+            } else if (configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
+                return if (hasMapsSuggestions) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
+            }
+        }
+
+        if (safeZoneRatio >= 0.95f) {
+            return AutoPanelType.FULL_LANDSCAPE
+        }
+
+        return if (hasMapsSuggestions) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
+    }
+
+    fun determineAutoPanelType(
+        carContext: CarContext,
+        hasMapsSuggestions: Boolean = false,
+        smallPanelHeightThresholdPx: Int = 400
+    ): AutoPanelType {
+        return determineAutoPanelType(
+            surfaceContainer = carContext.surfaceContainer,
+            configuration = carContext.configuration,
+            hasMapsSuggestions = hasMapsSuggestions,
+            smallPanelHeightThresholdPx = smallPanelHeightThresholdPx
+        )
+    }
+
+    fun determineAutoPanelType(
+        width: Int,
+        height: Int,
+        orientation: Int = android.content.res.Configuration.ORIENTATION_UNDEFINED,
+        hasMapsSuggestions: Boolean = false,
+        smallPanelHeightThresholdPx: Int = 400
+    ): AutoPanelType {
+        val container = if (width > 0 && height > 0) SurfaceContainer(width, height) else null
+        val config = if (orientation != android.content.res.Configuration.ORIENTATION_UNDEFINED) {
+            android.content.res.Configuration().apply { this.orientation = orientation }
+        } else null
+        return determineAutoPanelType(
+            surfaceContainer = container,
+            configuration = config,
+            hasMapsSuggestions = hasMapsSuggestions,
+            smallPanelHeightThresholdPx = smallPanelHeightThresholdPx
+        )
+    }
+
     fun processAutoDashboardCanvas(
         original: Bitmap,
         mode: ArtCropFillMode = ArtCropFillMode.FILL,
         canvasDim: Int = 800,
-        safeZoneRatio: Float = 0.60f
+        safeZoneRatio: Float = 0.60f,
+        alignment: ArtAlignmentPosition = ArtAlignmentPosition.CENTER
     ): Bitmap {
         if (original.isRecycled || original.width <= 0 || original.height <= 0) {
             val fallback = Bitmap.createBitmap(canvasDim, canvasDim, Bitmap.Config.ARGB_8888)
@@ -228,8 +326,17 @@ object ArtCropFillHelper {
             val scaledW = Math.round(origW * scale).coerceAtLeast(1)
             val scaledH = Math.round(origH * scale).coerceAtLeast(1)
 
-            val dstX = (canvasDim - scaledW) / 2
-            val dstY = (canvasDim - scaledH) / 2
+            val dstX = when (alignment.col) {
+                0 -> 0
+                1 -> (canvasDim - scaledW) / 2
+                else -> canvasDim - scaledW
+            }
+
+            val dstY = when (alignment.row) {
+                0 -> 0
+                1 -> (canvasDim - scaledH) / 2
+                else -> canvasDim - scaledH
+            }
 
             val scaledOriginal = Bitmap.createScaledBitmap(original, scaledW, scaledH, true)
 
@@ -256,8 +363,16 @@ object ArtCropFillHelper {
                     for (k in echoCount downTo 1) {
                         val fraction = k.toFloat() / (echoCount + 1.0f)
                         val echoDim = Math.round(canvasDim * (effectiveRatio + (1.0f - effectiveRatio) * fraction))
-                        val echoX = (canvasDim - echoDim) / 2f
-                        val echoY = (canvasDim - echoDim) / 2f
+                        val echoX = when (alignment.col) {
+                            0 -> 0f
+                            1 -> (canvasDim - echoDim) / 2f
+                            else -> (canvasDim - echoDim).toFloat()
+                        }
+                        val echoY = when (alignment.row) {
+                            0 -> 0f
+                            1 -> (canvasDim - echoDim) / 2f
+                            else -> (canvasDim - echoDim).toFloat()
+                        }
                         val echoScaled = Bitmap.createScaledBitmap(original, echoDim, echoDim, true)
                         val echoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                             alpha = ((1.0f - fraction) * 160).toInt().coerceIn(20, 220)
@@ -281,5 +396,74 @@ object ArtCropFillHelper {
             Canvas(fallback).drawColor(Color.BLACK)
             fallback
         }
+    }
+
+    fun processAutoArtworkForPanel(
+        original: Bitmap,
+        panelType: AutoPanelType,
+        mode: ArtCropFillMode = ArtCropFillMode.FILL,
+        canvasDim: Int = 800,
+        safeZoneRatio: Float = 0.60f
+    ): Bitmap {
+        return when (panelType) {
+            AutoPanelType.FULL_LANDSCAPE -> {
+                // Full-size or large landscape panel: show full album art in a square, no preprocessing needed
+                if (original.width == canvasDim && original.height == canvasDim) {
+                    original
+                } else {
+                    Bitmap.createScaledBitmap(original, canvasDim, canvasDim, true)
+                }
+            }
+            AutoPanelType.SMALL_PORTRAIT -> {
+                // Portrait-oriented small panel: preprocess artwork at 60% scale, centered
+                processAutoDashboardCanvas(
+                    original = original,
+                    mode = mode,
+                    canvasDim = canvasDim,
+                    safeZoneRatio = safeZoneRatio,
+                    alignment = ArtAlignmentPosition.CENTER
+                )
+            }
+            AutoPanelType.SMALL_PORTRAIT_MAPS -> {
+                // Portrait-oriented small panel with maps suggestions cutting off top:
+                // Preprocess artwork at 60% scale, bottom-aligned instead of centered
+                processAutoDashboardCanvas(
+                    original = original,
+                    mode = mode,
+                    canvasDim = canvasDim,
+                    safeZoneRatio = safeZoneRatio,
+                    alignment = ArtAlignmentPosition.BOTTOM_CENTER
+                )
+            }
+        }
+    }
+
+    fun processAutoArtworkForPanel(
+        original: Bitmap,
+        surfaceContainer: SurfaceContainer? = null,
+        configuration: android.content.res.Configuration? = null,
+        hasMapsSuggestions: Boolean = false,
+        mode: ArtCropFillMode = ArtCropFillMode.FILL,
+        canvasDim: Int = 800,
+        safeZoneRatio: Float = 0.60f
+    ): Bitmap {
+        val panelType = determineAutoPanelType(
+            surfaceContainer = surfaceContainer,
+            configuration = configuration,
+            hasMapsSuggestions = hasMapsSuggestions
+        )
+        return processAutoArtworkForPanel(original, panelType, mode, canvasDim, safeZoneRatio)
+    }
+
+    fun processAutoArtworkForPanel(
+        original: Bitmap,
+        carContext: CarContext,
+        hasMapsSuggestions: Boolean = false,
+        mode: ArtCropFillMode = ArtCropFillMode.FILL,
+        canvasDim: Int = 800,
+        safeZoneRatio: Float = 0.60f
+    ): Bitmap {
+        val panelType = determineAutoPanelType(carContext, hasMapsSuggestions)
+        return processAutoArtworkForPanel(original, panelType, mode, canvasDim, safeZoneRatio)
     }
 }

@@ -17,6 +17,61 @@ object AutoArtworkCache {
         safeZoneRatio: Float,
         paddingModeStr: String
     ): Uri? {
+        val panelType = ArtCropFillHelper.determineAutoPanelType()
+        return getAutoArtwork(
+            context = context,
+            song = song,
+            panelType = panelType,
+            paddingModeStr = paddingModeStr,
+            safeZoneRatio = safeZoneRatio
+        )
+    }
+
+    fun getAutoArtwork(
+        context: Context,
+        song: Song,
+        surfaceContainer: SurfaceContainer? = null,
+        configuration: android.content.res.Configuration? = null,
+        extras: android.os.Bundle? = null,
+        connectionHints: android.os.Bundle? = null,
+        hasMapsSuggestions: Boolean = false,
+        paddingModeStr: String = "FILL",
+        safeZoneRatio: Float = 0.60f
+    ): Uri? {
+        val panelType = ArtCropFillHelper.determineAutoPanelType(
+            surfaceContainer = surfaceContainer,
+            configuration = configuration,
+            extras = extras,
+            connectionHints = connectionHints,
+            hasMapsSuggestions = hasMapsSuggestions
+        )
+        return getAutoArtwork(context, song, panelType, paddingModeStr, safeZoneRatio)
+    }
+
+    fun getAutoArtwork(
+        context: Context,
+        song: Song,
+        carContext: CarContext,
+        hasMapsSuggestions: Boolean = false,
+        paddingModeStr: String = "FILL",
+        safeZoneRatio: Float = 0.60f
+    ): Uri? {
+        val panelType = ArtCropFillHelper.determineAutoPanelType(carContext, hasMapsSuggestions)
+        return getAutoArtwork(context, song, panelType, paddingModeStr, safeZoneRatio)
+    }
+
+    fun getAutoArtwork(
+        context: Context,
+        song: Song,
+        panelType: AutoPanelType,
+        paddingModeStr: String = "FILL",
+        safeZoneRatio: Float = 0.60f
+    ): Uri? {
+        if (panelType == AutoPanelType.FULL_LANDSCAPE) {
+            val rawUri = getRawArtworkUri(context, song)
+            if (rawUri != null) return rawUri
+        }
+
         val ratio = safeZoneRatio.coerceIn(0.15f, 1.00f)
         val ratioPercent = (ratio * 100).toInt()
         val mode = when (paddingModeStr.uppercase()) {
@@ -26,7 +81,7 @@ object AutoArtworkCache {
             else -> ArtCropFillMode.FILL
         }
 
-        val cacheKey = "song_${song.id}_${ratioPercent}_${mode.name}"
+        val cacheKey = "song_${song.id}_${ratioPercent}_${mode.name}_${panelType.name}"
         val cacheDir = File(context.cacheDir, "auto_art").apply { mkdirs() }
         val cacheFile = File(cacheDir, "$cacheKey.jpg")
 
@@ -39,8 +94,9 @@ object AutoArtworkCache {
         val originalBytes = loadRawArtworkBytes(context, song) ?: return null
         val originalBitmap = decodeSampledBitmapFromByteArray(originalBytes, 800, 800) ?: return null
 
-        val processedBitmap = ArtCropFillHelper.processAutoDashboardCanvas(
+        val processedBitmap = ArtCropFillHelper.processAutoArtworkForPanel(
             original = originalBitmap,
+            panelType = panelType,
             mode = mode,
             canvasDim = 800,
             safeZoneRatio = safeZoneRatio
@@ -57,6 +113,57 @@ object AutoArtworkCache {
         val uri = getFileProviderUri(context, cacheFile)
         grantAutoUriPermissions(context, uri)
         return uri
+    }
+
+    fun getRawArtworkUri(context: Context, song: Song): Uri? {
+        val downloadedFile = AlbumArtDownloader.getDownloadedArtworkFile(context, song.artist, song.album)
+        if (downloadedFile != null && downloadedFile.exists() && downloadedFile.length() > 0L) {
+            val uri = getFileProviderUri(context, downloadedFile)
+            grantAutoUriPermissions(context, uri)
+            return uri
+        }
+
+        if (song.artworkUri != null) {
+            grantAutoUriPermissions(context, song.artworkUri)
+            return song.artworkUri
+        }
+
+        try {
+            val md = java.security.MessageDigest.getInstance("MD5")
+            val digest = md.digest("${song.artist}-${song.album}".toByteArray())
+            val hashKey = digest.joinToString("") { "%02x".format(it) }
+
+            val cacheArtFile = File(context.cacheDir, "album_art/art_$hashKey.jpg")
+            val embeddedArtFile = File(context.cacheDir, "embedded_art/art_embedded_$hashKey.jpg")
+            val downloadedArtFile = File(context.filesDir, "downloaded_art/art_downloaded_$hashKey.jpg")
+
+            val targetFile = when {
+                downloadedArtFile.exists() && downloadedArtFile.length() > 0L -> downloadedArtFile
+                embeddedArtFile.exists() && embeddedArtFile.length() > 0L -> embeddedArtFile
+                cacheArtFile.exists() && cacheArtFile.length() > 0L -> cacheArtFile
+                else -> null
+            }
+
+            if (targetFile != null) {
+                val uri = getFileProviderUri(context, targetFile)
+                grantAutoUriPermissions(context, uri)
+                return uri
+            }
+
+            val rawBytes = loadRawArtworkBytes(context, song)
+            if (rawBytes != null && rawBytes.isNotEmpty()) {
+                val rawCacheDir = File(context.cacheDir, "raw_art").apply { mkdirs() }
+                val rawCacheFile = File(rawCacheDir, "raw_$hashKey.jpg")
+                if (!rawCacheFile.exists() || rawCacheFile.length() == 0L) {
+                    rawCacheFile.writeBytes(rawBytes)
+                }
+                val uri = getFileProviderUri(context, rawCacheFile)
+                grantAutoUriPermissions(context, uri)
+                return uri
+            }
+        } catch (_: Exception) {}
+
+        return null
     }
 
     fun clearCache(context: Context) {

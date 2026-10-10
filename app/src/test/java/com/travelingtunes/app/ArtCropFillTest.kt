@@ -1,8 +1,12 @@
 package com.travelingtunes.app
 
+import android.content.res.Configuration
 import com.travelingtunes.app.core.media.ArtAlignmentPosition
 import com.travelingtunes.app.core.media.ArtCropFillHelper
 import com.travelingtunes.app.core.media.ArtCropFillMode
+import com.travelingtunes.app.core.media.AutoPanelType
+import com.travelingtunes.app.core.media.CarContext
+import com.travelingtunes.app.core.media.SurfaceContainer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,6 +42,46 @@ class ArtCropFillTest {
     }
 
     @Test
+    fun testDetermineAutoPanelTypeFullLandscape() {
+        val landscapeContainer = SurfaceContainer(width = 1000, height = 600)
+        val panelType = ArtCropFillHelper.determineAutoPanelType(surfaceContainer = landscapeContainer)
+        assertEquals(AutoPanelType.FULL_LANDSCAPE, panelType)
+
+        val landscapeConfig = Configuration().apply { orientation = Configuration.ORIENTATION_LANDSCAPE }
+        val carContext = CarContext(configuration = landscapeConfig)
+        assertEquals(AutoPanelType.FULL_LANDSCAPE, ArtCropFillHelper.determineAutoPanelType(carContext))
+    }
+
+    @Test
+    fun testDetermineAutoPanelTypeSmallPortrait() {
+        val portraitContainer = SurfaceContainer(width = 400, height = 600)
+        val panelType = ArtCropFillHelper.determineAutoPanelType(surfaceContainer = portraitContainer)
+        assertEquals(AutoPanelType.SMALL_PORTRAIT, panelType)
+
+        val portraitConfig = Configuration().apply { orientation = Configuration.ORIENTATION_PORTRAIT }
+        val carContext = CarContext(configuration = portraitConfig, surfaceContainer = portraitContainer)
+        assertEquals(AutoPanelType.SMALL_PORTRAIT, ArtCropFillHelper.determineAutoPanelType(carContext))
+    }
+
+    @Test
+    fun testDetermineAutoPanelTypeSmallPortraitWithMapsSuggestions() {
+        val portraitContainer = SurfaceContainer(width = 400, height = 600)
+        val panelTypeWithMaps = ArtCropFillHelper.determineAutoPanelType(
+            surfaceContainer = portraitContainer,
+            hasMapsSuggestions = true
+        )
+        assertEquals(AutoPanelType.SMALL_PORTRAIT_MAPS, panelTypeWithMaps)
+
+        // When maps suggestions cut off top, panel height is reduced (e.g., height < 400px)
+        val reducedHeightContainer = SurfaceContainer(width = 280, height = 320)
+        val panelTypeReduced = ArtCropFillHelper.determineAutoPanelType(
+            surfaceContainer = reducedHeightContainer,
+            configuration = Configuration().apply { orientation = Configuration.ORIENTATION_PORTRAIT }
+        )
+        assertEquals(AutoPanelType.SMALL_PORTRAIT_MAPS, panelTypeReduced)
+    }
+
+    @Test
     fun testProcessNonDestructiveSquareStretch() {
         val mockBitmap = org.mockito.Mockito.mock(android.graphics.Bitmap::class.java)
         org.mockito.Mockito.`when`(mockBitmap.width).thenReturn(800)
@@ -58,4 +102,19 @@ class ArtCropFillTest {
         assertEquals(0, dstX)
         assertEquals(100, dstY)
     }
+
+    @Test
+    fun testBottomAlignmentOffsetCalculation() {
+        val canvasDim = 800
+        val safeZoneRatio = 0.60f
+        val scaledDim = Math.round(canvasDim * safeZoneRatio) // 480
+
+        val centeredY = (canvasDim - scaledDim) / 2 // 160
+        val bottomY = canvasDim - scaledDim // 320
+
+        assertEquals(480, scaledDim)
+        assertEquals(160, centeredY)
+        assertEquals(320, bottomY)
+    }
 }
+

@@ -1123,31 +1123,27 @@ class PlaybackManager(
                 newCurrentIndex = priorSongs.size
             }
             ShuffleMode.ALBUMS -> {
+                val albumsMap = targetSongs.groupBy { getAlbumKey(it) }
                 val currentAlbumKey = getAlbumKey(targetSong)
-                val currentAlbumAllSongs = sortAlbumSongs(targetSongs.filter { getAlbumKey(it) == currentAlbumKey })
-                val currentIdx = currentAlbumAllSongs.indexOfFirst { it.id == targetSong.id }
+                val currentAlbumSongs = sortAlbumSongs(albumsMap[currentAlbumKey] ?: targetSongs.filter { getAlbumKey(it) == currentAlbumKey })
+                val currentIdx = currentAlbumSongs.indexOfFirst { it.id == targetSong.id }
 
-                val currentAlbumAfter = if (currentIdx != -1) currentAlbumAllSongs.drop(currentIdx + 1) else emptyList()
-                val currentAlbumBeforeUnplayed = if (currentIdx != -1) {
-                    currentAlbumAllSongs.take(currentIdx).filter { song -> priorSongs.none { it.id == song.id } }
-                } else emptyList()
+                val currentAlbumAfter = if (currentIdx != -1) currentAlbumSongs.drop(currentIdx + 1) else emptyList()
+                val currentAlbumBefore = if (currentIdx != -1) currentAlbumSongs.take(currentIdx) else emptyList()
 
-                val otherAlbumsMap = candidateSongs
-                    .filter { getAlbumKey(it) != currentAlbumKey }
-                    .groupBy { getAlbumKey(it) }
-
-                val shuffledAlbumKeys = otherAlbumsMap.keys.shuffled()
+                val otherAlbumKeys = (albumsMap.keys - currentAlbumKey).shuffled()
 
                 val upcoming = mutableListOf<Song>()
                 upcoming.addAll(currentAlbumAfter)
 
-                for (albumKey in shuffledAlbumKeys) {
-                    val songsInAlbum = otherAlbumsMap[albumKey] ?: emptyList()
-                    upcoming.addAll(sortAlbumSongs(songsInAlbum))
+                for (albumKey in otherAlbumKeys) {
+                    val albumSongs = albumsMap[albumKey] ?: emptyList()
+                    upcoming.addAll(sortAlbumSongs(albumSongs))
                 }
+                upcoming.addAll(currentAlbumBefore)
 
-                activeQueue = priorSongs + currentAlbumBeforeUnplayed + listOf(targetSong) + upcoming
-                newCurrentIndex = priorSongs.size + currentAlbumBeforeUnplayed.size
+                activeQueue = priorSongs + listOf(targetSong) + upcoming
+                newCurrentIndex = priorSongs.size
             }
         }
 
