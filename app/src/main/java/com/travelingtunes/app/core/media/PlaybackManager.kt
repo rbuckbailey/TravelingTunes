@@ -433,7 +433,9 @@ class PlaybackManager(
         if (songs.isEmpty()) return
         unshuffledPlaylist = songs
         if (masterPlaylist.isEmpty()) {
-            masterPlaylist = songs
+            scope.launch(Dispatchers.IO) {
+                ensureMasterPlaylistLoaded()
+            }
         }
         _currentPlaylist.value = songs
 
@@ -511,58 +513,31 @@ class PlaybackManager(
             RepeatMode.OFF -> Player.REPEAT_MODE_OFF
         }
 
+        val sortedSongs = sortLibrarySongs(songs)
+        unshuffledPlaylist = sortedSongs
+
+        if (masterPlaylist.isEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                ensureMasterPlaylistLoaded()
+            }
+        }
+
         if (isShuffle) {
-            val currentMode = _shuffleMode.value
             val safeIndex = startIndex.coerceIn(0, songs.size - 1)
             val chosenSong = songs[safeIndex]
 
-            val sortedSongs = sortLibrarySongs(songs)
-            unshuffledPlaylist = sortedSongs
-            if (masterPlaylist.isEmpty() || sortedSongs.size >= masterPlaylist.size) {
-                masterPlaylist = sortedSongs
+            val rawBase = if (_shuffleMode.value != ShuffleMode.OFF) {
+                masterPlaylist.ifEmpty { sortedSongs }
+            } else {
+                sortedSongs.ifEmpty { masterPlaylist }
             }
 
-            val sourceList = if (songs.map { getAlbumKey(it) }.distinct().size > 1) songs else masterPlaylist.ifEmpty { songs }
-
-            val activeQueue: List<Song>
-            val playIndex: Int
-
-            when (currentMode) {
-                ShuffleMode.SONGS -> {
-                    val remainingSongs = songs.toMutableList().apply { removeAt(safeIndex) }.shuffled()
-                    activeQueue = listOf(chosenSong) + remainingSongs
-                    playIndex = 0
-                }
-                ShuffleMode.ALBUMS -> {
-                    val albumsMap = sourceList.groupBy { getAlbumKey(it) }
-                    val chosenAlbumKey = getAlbumKey(chosenSong)
-
-                    val activeAlbumSongs = sortAlbumSongs(albumsMap[chosenAlbumKey] ?: sourceList.filter { getAlbumKey(it) == chosenAlbumKey })
-                    val chosenIdx = activeAlbumSongs.indexOfFirst { it.id == chosenSong.id }
-
-                    val currentAlbumAfter = if (chosenIdx != -1) activeAlbumSongs.drop(chosenIdx + 1) else emptyList()
-                    val currentAlbumBefore = if (chosenIdx != -1) activeAlbumSongs.take(chosenIdx) else emptyList()
-
-                    val otherAlbumKeys = (albumsMap.keys - chosenAlbumKey).shuffled()
-
-                    val queue = mutableListOf<Song>()
-                    queue.add(chosenSong)
-                    queue.addAll(currentAlbumAfter)
-                    for (albumKey in otherAlbumKeys) {
-                        val albumSongs = albumsMap[albumKey] ?: emptyList()
-                        queue.addAll(sortAlbumSongs(albumSongs))
-                    }
-                    queue.addAll(currentAlbumBefore)
-
-                    activeQueue = queue
-                    playIndex = 0
-                }
-                ShuffleMode.OFF -> {
-                    val safeIndex = startIndex.coerceIn(0, songs.size - 1)
-                    activeQueue = songs
-                    playIndex = safeIndex
-                }
-            }
+            val (activeQueue, playIndex) = buildActiveQueue(
+                targetSong = chosenSong,
+                repeatMode = _repeatMode.value,
+                shuffleMode = _shuffleMode.value,
+                baseList = rawBase
+            )
 
             val fullMediaItems = activeQueue.mapIndexed { idx, item ->
                 songToMediaItem(item, context, includeArtworkData = (idx == playIndex))
@@ -579,12 +554,6 @@ class PlaybackManager(
             AlbumArtCache.instance.preCacheSurroundingSongs(context, activeQueue, playIndex)
             persistCurrentPlaybackState()
         } else {
-            val sortedSongs = sortLibrarySongs(songs)
-            unshuffledPlaylist = sortedSongs
-            if (masterPlaylist.isEmpty() || sortedSongs.size >= masterPlaylist.size) {
-                masterPlaylist = sortedSongs
-            }
-
             val safeIndex = startIndex.coerceIn(0, sortedSongs.size - 1)
             _currentPlaylist.value = sortedSongs
             _currentSong.value = sortedSongs.getOrNull(safeIndex)
@@ -607,7 +576,9 @@ class PlaybackManager(
         if (songs.isEmpty()) return
         unshuffledPlaylist = songs
         if (masterPlaylist.isEmpty()) {
-            masterPlaylist = songs
+            scope.launch(Dispatchers.IO) {
+                ensureMasterPlaylistLoaded()
+            }
         }
         val safeIndex = startIndex.coerceIn(0, songs.size - 1)
         val selectedSong = songs.getOrNull(safeIndex)
@@ -640,58 +611,44 @@ class PlaybackManager(
         player.repeatMode = Player.REPEAT_MODE_OFF
         _shuffleMode.value = ShuffleMode.SONGS
 
-        val cachedSongs = masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { _currentPlaylist.value } }
-        if (cachedSongs.isNotEmpty()) {
-            val firstSong = cachedSongs.random()
-            val remainingSongs = cachedSongs.filter { it.id != firstSong.id }.shuffled()
-            val fullPlaylist = listOf(firstSong) + remainingSongs
-            val fullMediaItems = fullPlaylist.mapIndexed { idx, item -> songToMediaItem(item, context, includeArtworkData = (idx == 0)) }
-
-            _currentPlaylist.value = fullPlaylist
-            _currentSong.value = firstSong
-
-            player.shuffleModeEnabled = false
-            player.setMediaItems(fullMediaItems, 0, 0L)
-            player.prepare()
-            player.play()
-
-            AlbumArtCache.instance.preCacheSurroundingSongs(context, fullPlaylist, 0)
-            persistCurrentPlaybackState()
-
-            scope.launch(Dispatchers.IO) {
-                val dbSongs = musicDatabase?.getAllSongs() ?: emptyList()
-                if (dbSongs.isNotEmpty()) {
-                    masterPlaylist = dbSongs
-                    unshuffledPlaylist = dbSongs
-                }
-            }
-        } else {
-            scope.launch(Dispatchers.IO) {
+        scope.launch(Dispatchers.IO) {
+            val sourceSongs = if (masterPlaylist.isNotEmpty()) {
+                masterPlaylist
+            } else {
                 val dbSongs = musicDatabase?.getAllSongs() ?: emptyList()
                 val repoSongs = if (dbSongs.isEmpty()) MediaStoreRepository(context).getAllSongs() else emptyList()
                 val allSongs = if (dbSongs.isNotEmpty()) dbSongs else repoSongs
-                if (allSongs.isEmpty()) return@launch
-
-                masterPlaylist = allSongs
-                unshuffledPlaylist = allSongs
-
-                val firstSong = allSongs.random()
-                val remainingSongs = allSongs.filter { it.id != firstSong.id }.shuffled()
-                val fullPlaylist = listOf(firstSong) + remainingSongs
-                val fullMediaItems = fullPlaylist.mapIndexed { idx, item -> songToMediaItem(item, context, includeArtworkData = (idx <= 1)) }
-
-                withContext(Dispatchers.Main) {
-                    _currentPlaylist.value = fullPlaylist
-                    _currentSong.value = firstSong
-
-                    player.shuffleModeEnabled = false
-                    player.setMediaItems(fullMediaItems, 0, 0L)
-                    player.prepare()
-                    player.play()
-
-                    AlbumArtCache.instance.preCacheSurroundingSongs(context, fullPlaylist, 0)
-                    persistCurrentPlaybackState()
+                if (allSongs.isNotEmpty()) {
+                    val sorted = sortLibrarySongs(allSongs)
+                    masterPlaylist = sorted
+                    unshuffledPlaylist = sorted
+                    sorted
+                } else {
+                    unshuffledPlaylist.ifEmpty { _currentPlaylist.value }
                 }
+            }
+
+            if (sourceSongs.isEmpty()) return@launch
+
+            val firstSong = sourceSongs.random()
+            val remainingSongs = sourceSongs.filter { it.id != firstSong.id }.shuffled()
+            val fullPlaylist = listOf(firstSong) + remainingSongs
+
+            val fullMediaItems = fullPlaylist.mapIndexed { idx, item ->
+                songToMediaItem(item, context, includeArtworkData = (idx == 0))
+            }
+
+            withContext(Dispatchers.Main) {
+                _currentPlaylist.value = fullPlaylist
+                _currentSong.value = firstSong
+
+                player.shuffleModeEnabled = false
+                player.setMediaItems(fullMediaItems, 0, 0L)
+                player.prepare()
+                player.play()
+
+                AlbumArtCache.instance.preCacheSurroundingSongs(context, fullPlaylist, 0)
+                persistCurrentPlaybackState()
             }
         }
     }
@@ -1057,7 +1014,7 @@ class PlaybackManager(
         targetSong: Song,
         repeatMode: RepeatMode = _repeatMode.value,
         shuffleMode: ShuffleMode = _shuffleMode.value,
-        baseList: List<Song> = unshuffledPlaylist.ifEmpty { masterPlaylist.ifEmpty { _currentPlaylist.value } },
+        baseList: List<Song> = if (shuffleMode != ShuffleMode.OFF) masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { _currentPlaylist.value } } else unshuffledPlaylist.ifEmpty { masterPlaylist.ifEmpty { _currentPlaylist.value } },
         priorSongs: List<Song> = emptyList()
     ): Pair<List<Song>, Int> {
         if (baseList.isEmpty()) {
@@ -1178,7 +1135,7 @@ class PlaybackManager(
             }
             return
         }
-        val rawBase = if (_shuffleMode.value == ShuffleMode.SONGS) {
+        val rawBase = if (_shuffleMode.value != ShuffleMode.OFF) {
             masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { playlist } }
         } else {
             unshuffledPlaylist.ifEmpty { masterPlaylist.ifEmpty { playlist } }
@@ -1376,7 +1333,7 @@ class PlaybackManager(
             }
         }
 
-        val rawBase = unshuffledPlaylist.ifEmpty { masterPlaylist.ifEmpty { _currentPlaylist.value } }
+        val rawBase = masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { _currentPlaylist.value } }
         val baseList = sortLibrarySongs(rawBase)
         if (baseList.isEmpty()) return
 
@@ -1432,7 +1389,7 @@ class PlaybackManager(
             }
         }
 
-        val rawBase = unshuffledPlaylist.ifEmpty { masterPlaylist.ifEmpty { _currentPlaylist.value } }
+        val rawBase = masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { _currentPlaylist.value } }
         val baseList = sortLibrarySongs(rawBase)
         if (baseList.isEmpty()) return
 
@@ -1508,7 +1465,7 @@ class PlaybackManager(
             }
         }
 
-        val rawBase = unshuffledPlaylist.ifEmpty { masterPlaylist.ifEmpty { _currentPlaylist.value } }
+        val rawBase = masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { _currentPlaylist.value } }
         val baseList = sortLibrarySongs(rawBase)
         if (baseList.isEmpty()) return null
 
@@ -1553,7 +1510,7 @@ class PlaybackManager(
             }
         }
 
-        val rawBase = unshuffledPlaylist.ifEmpty { masterPlaylist.ifEmpty { _currentPlaylist.value } }
+        val rawBase = masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { _currentPlaylist.value } }
         val baseList = sortLibrarySongs(rawBase)
         if (baseList.isEmpty()) return null
 
@@ -1599,7 +1556,7 @@ class PlaybackManager(
         val current = _currentSong.value ?: return null
         val artistName = current.artist
         if (artistName.isBlank()) return null
-        val rawBase = unshuffledPlaylist.ifEmpty { masterPlaylist.ifEmpty { _currentPlaylist.value } }
+        val rawBase = masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { _currentPlaylist.value } }
         val baseList = sortLibrarySongs(rawBase)
         return baseList.filter { it.artist.equals(artistName, ignoreCase = true) }.firstOrNull()
     }
@@ -1607,7 +1564,7 @@ class PlaybackManager(
     fun getAlbumFirstTrack(): Song? {
         val current = _currentSong.value ?: return null
         val currentKey = getAlbumKey(current)
-        val rawBase = unshuffledPlaylist.ifEmpty { masterPlaylist.ifEmpty { _currentPlaylist.value } }
+        val rawBase = masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { _currentPlaylist.value } }
         val baseList = sortLibrarySongs(rawBase)
         return sortAlbumSongs(baseList.filter { getAlbumKey(it) == currentKey }).firstOrNull()
     }
@@ -1633,7 +1590,7 @@ class PlaybackManager(
         val wasEmpty = _currentPlaylist.value.isEmpty()
         val updated = _currentPlaylist.value + songs
         _currentPlaylist.value = updated
-        player.addMediaItems(songs.map { songToMediaItem(it, context) })
+        player.addMediaItems(songs.map { songToMediaItem(it, context, includeArtworkData = false) })
         if (wasEmpty) {
             player.prepare()
             _currentSong.value = songs.firstOrNull()
@@ -1657,7 +1614,7 @@ class PlaybackManager(
         val updated = _currentPlaylist.value.toMutableList()
         updated.addAll(insertIndex, songs)
         _currentPlaylist.value = updated
-        player.addMediaItems(insertIndex, songs.map { songToMediaItem(it, context) })
+        player.addMediaItems(insertIndex, songs.map { songToMediaItem(it, context, includeArtworkData = false) })
         persistCurrentPlaybackState()
     }
 

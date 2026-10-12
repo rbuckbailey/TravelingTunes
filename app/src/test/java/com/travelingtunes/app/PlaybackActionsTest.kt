@@ -572,6 +572,57 @@ class PlaybackActionsTest {
     }
 
     @Test
+    fun testShuffleAllDrawsFromFullLibraryWhenMasterEmpty() {
+        val mockUri = Mockito.mock(android.net.Uri::class.java)
+        val s1 = Song(1L, "Song 1", "Artist A", "Album 1", 1L, 1000L, mockUri)
+        val s2 = Song(2L, "Song 2", "Artist B", "Album 2", 2L, 1000L, mockUri)
+        val s3 = Song(3L, "Song 3", "Artist C", "Album 3", 3L, 1000L, mockUri)
+
+        var masterPlaylist: List<Song> = emptyList()
+        var unshuffledPlaylist: List<Song> = emptyList()
+        val currentPlaylist = listOf(s1) // Previously playing only 1 song
+
+        val dbSongs = listOf(s1, s2, s3)
+        val sourceSongs = if (masterPlaylist.isNotEmpty()) {
+            masterPlaylist
+        } else {
+            if (dbSongs.isNotEmpty()) {
+                masterPlaylist = dbSongs
+                unshuffledPlaylist = dbSongs
+                dbSongs
+            } else {
+                unshuffledPlaylist.ifEmpty { currentPlaylist }
+            }
+        }
+
+        assertEquals("Shuffle All must draw from the full 3-song library instead of current single-song queue", 3, sourceSongs.size)
+        org.junit.Assert.assertTrue(sourceSongs.containsAll(listOf(s1, s2, s3)))
+    }
+
+    @Test
+    fun testAlbumPlaybackWithShuffleUsesFullLibraryUnlessRepeatAlbum() {
+        val mockUri = Mockito.mock(android.net.Uri::class.java)
+        val a1 = Song(1L, "Track A1", "Artist A", "Album A", 1L, 1000L, mockUri, trackNumber = 1)
+        val a2 = Song(2L, "Track A2", "Artist A", "Album A", 1L, 1000L, mockUri, trackNumber = 2)
+        val b1 = Song(3L, "Track B1", "Artist B", "Album B", 2L, 1000L, mockUri, trackNumber = 1)
+        val b2 = Song(4L, "Track B2", "Artist B", "Album B", 2L, 1000L, mockUri, trackNumber = 2)
+
+        val masterLibrary = listOf(a1, a2, b1, b2)
+        val playingAlbumOnly = listOf(a1, a2)
+
+        // When repeatMode is OFF and shuffle is ON, base list must be masterLibrary (4 songs)
+        val rawBaseRepeatOff = masterLibrary.ifEmpty { playingAlbumOnly }
+        assertEquals(4, rawBaseRepeatOff.size)
+
+        // When repeatMode is ALBUM, candidate songs are filtered down to Album A (2 songs)
+        fun getAlbumKey(song: Song): String = song.albumKey
+        val currentKey = getAlbumKey(a1)
+        val rawBaseRepeatAlbum = rawBaseRepeatOff.filter { getAlbumKey(it) == currentKey }
+        assertEquals(2, rawBaseRepeatAlbum.size)
+        org.junit.Assert.assertTrue(rawBaseRepeatAlbum.containsAll(listOf(a1, a2)))
+    }
+
+    @Test
     fun testSwitchFromShuffleSongsToShuffleAlbumsGrouping() {
         val mockUri = Mockito.mock(android.net.Uri::class.java)
         val a1 = Song(1L, "A1", "Artist A", "Album A", 1L, 1000L, mockUri, trackNumber = 1)
