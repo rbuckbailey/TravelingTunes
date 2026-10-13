@@ -4080,6 +4080,28 @@ private fun AndroidAutoSettingsContent(
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
+                        val activePanelName = com.travelingtunes.app.core.media.MusicPlaybackService.activeAutoPanelType?.name ?: "Auto / Default"
+                        val sizeHintText = if (com.travelingtunes.app.core.media.MusicPlaybackService.activeAutoDisplaySizeHintPx > 0) {
+                            "${com.travelingtunes.app.core.media.MusicPlaybackService.activeAutoDisplaySizeHintPx}px"
+                        } else {
+                            "None"
+                        }
+                        val connectionStatus = if (com.travelingtunes.app.core.media.MusicPlaybackService.isAutoControllerConnected) "Connected" else "Disconnected"
+
+                        Text(
+                            text = "Active Auto Session Status: $connectionStatus",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Panel Mode: $activePanelName | Size Hint: $sizeHintText",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
                         OutlinedButton(
                             onClick = {
                                 AutoArtworkCache.clearCache(context)

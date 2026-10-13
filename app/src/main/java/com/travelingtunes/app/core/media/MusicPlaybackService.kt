@@ -71,7 +71,108 @@ class MusicPlaybackService : MediaLibraryService() {
         private var sharedSession: MediaLibrarySession? = null
 
         @Volatile
+        var instance: MusicPlaybackService? = null
+
+        @Volatile
         var currentAutoDisplaySettings: DisplaySettings = DisplaySettings()
+
+        @Volatile
+        var activeAutoPanelType: AutoPanelType? = null
+
+        @Volatile
+        var activeAutoDisplaySizeHintPx: Int = -1
+
+        @Volatile
+        var isAutoControllerConnected: Boolean = false
+
+        fun detectAutoPanelTypeFromDisplayManager(context: Context?): AutoPanelType? {
+            if (context == null) return null
+            return try {
+                val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+                    ?: return null
+                val displays = dm.displays ?: return null
+                val gearheadDisplays = displays.filter { display ->
+                    val str = display.toString()
+                    val name = display.name.orEmpty()
+                    str.contains("com.google.android.projection.gearhead", ignoreCase = true) || name.contains("gearhead", ignoreCase = true)
+                }
+
+                if (gearheadDisplays.isEmpty()) return null
+
+                fun getDisplaySize(display: android.view.Display): Pair<Int, Int> {
+                    val p = android.graphics.Point()
+                    @Suppress("DEPRECATION")
+                    display.getRealSize(p)
+                    return Pair(p.x, p.y)
+                }
+
+                val lonDisplay = gearheadDisplays.firstOrNull { display ->
+                    val str = display.toString()
+                    str.contains("/lon") || str.contains("MediaService")
+                }
+                if (lonDisplay != null && lonDisplay.state == android.view.Display.STATE_ON) {
+                    val (w, h) = getDisplaySize(lonDisplay)
+                    return if (w >= h) AutoPanelType.FULL_LANDSCAPE else AutoPanelType.SMALL_PORTRAIT
+                }
+
+                val activeDisplay = gearheadDisplays.firstOrNull { it.state == android.view.Display.STATE_ON }
+                if (activeDisplay != null) {
+                    val (w, h) = getDisplaySize(activeDisplay)
+                    return if (w >= h) AutoPanelType.FULL_LANDSCAPE else AutoPanelType.SMALL_PORTRAIT
+                }
+
+                null
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun updateActiveAutoSessionHints(hints: Bundle?, extras: Bundle?, isAuto: Boolean, context: Context? = null) {
+            if (isAuto) {
+                isAutoControllerConnected = true
+                val sizeHintPx = when {
+                    extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")
+                    extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")
+                    extras?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true -> extras.getInt("EXTRA_MEDIA_ART_SIZE_HINT_PX")
+                    hints?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true -> hints.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")
+                    hints?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true -> hints.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")
+                    hints?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true -> hints.getInt("EXTRA_MEDIA_ART_SIZE_HINT_PX")
+                    else -> -1
+                }
+                if (sizeHintPx > 0) {
+                    activeAutoDisplaySizeHintPx = sizeHintPx
+                }
+
+                val dmType = detectAutoPanelTypeFromDisplayManager(context)
+                val resolvedType = dmType ?: ArtCropFillHelper.determineAutoPanelType(
+                    extras = extras,
+                    connectionHints = hints,
+                    safeZoneRatio = currentAutoDisplaySettings.autoSafeZoneRatio
+                )
+
+                val previousType = activeAutoPanelType
+                activeAutoPanelType = resolvedType
+
+                if (previousType != null && previousType != resolvedType) {
+                    context?.let { AutoArtworkCache.clearCache(it) }
+                    artworkBytesCache.evictAll()
+                    android.util.Log.i(
+                        "AutoDisplayDiag",
+                        "Panel type changed mid-track from $previousType to $resolvedType. Refreshing current track artwork..."
+                    )
+                    instance?.let { svc ->
+                        svc.serviceScope.launch(Dispatchers.Main) {
+                            svc.refreshCurrentTrackArtworkForAuto()
+                        }
+                    }
+                }
+
+                android.util.Log.d(
+                    "AutoDisplayDiag",
+                    "Updated active Auto session hints: sizeHintPx=$sizeHintPx, panelType=$resolvedType (from DM=$dmType), safeZoneRatio=${currentAutoDisplaySettings.autoSafeZoneRatio}"
+                )
+            }
+        }
 
         fun grantConnectedControllersUriPermission(context: Context, uri: Uri) {
             sharedSession?.connectedControllers?.forEach { controller ->
@@ -343,12 +444,14 @@ class MusicPlaybackService : MediaLibraryService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        instance = this
         musicDatabase = MusicDatabase(applicationContext)
         mediaStoreRepository = MediaStoreRepository(applicationContext)
         settingsDataStore = SettingsDataStore(applicationContext)
 
         createNotificationChannel()
         DeviceConnectionReceiver.register(applicationContext)
+        registerDisplayListener()
 
         val defaultProvider = DefaultMediaNotificationProvider.Builder(applicationContext)
             .setChannelId(NOTIFICATION_CHANNEL_ID)
@@ -567,8 +670,75 @@ class MusicPlaybackService : MediaLibraryService() {
         return sharedSession
     }
 
+    private var displayListener: android.hardware.display.DisplayManager.DisplayListener? = null
+
+    private fun registerDisplayListener() {
+        try {
+            val dm = getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+            displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) {
+                    if (isAutoControllerConnected) {
+                        updateActiveAutoSessionHints(null, null, true, applicationContext)
+                    }
+                }
+                override fun onDisplayRemoved(displayId: Int) {
+                    if (isAutoControllerConnected) {
+                        updateActiveAutoSessionHints(null, null, true, applicationContext)
+                    }
+                }
+                override fun onDisplayChanged(displayId: Int) {
+                    if (isAutoControllerConnected) {
+                        updateActiveAutoSessionHints(null, null, true, applicationContext)
+                    }
+                }
+            }
+            dm?.registerDisplayListener(displayListener, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (e: Exception) {
+            android.util.Log.w("AutoDisplayDiag", "Error registering DisplayListener", e)
+        }
+    }
+
+    private fun unregisterDisplayListener() {
+        try {
+            val dm = getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+            displayListener?.let { dm?.unregisterDisplayListener(it) }
+            displayListener = null
+        } catch (_: Exception) {}
+    }
+
+    fun refreshCurrentTrackArtworkForAuto() {
+        val session = sharedSession ?: return
+        val p = session.player
+        val playbackManager = PlaybackManager.getInstance(applicationContext, settingsDataStore, musicDatabase)
+        val currentSong = playbackManager.currentSong.value ?: return
+
+        if (p.mediaItemCount > 0) {
+            val currentIndex = p.currentMediaItemIndex
+            val currentPos = p.currentPosition
+            val updatedItem = songToMediaItem(
+                song = currentSong,
+                context = applicationContext,
+                includeArtworkData = true,
+                safeZoneRatio = autoDisplaySettings.autoSafeZoneRatio,
+                paddingModeStr = autoDisplaySettings.autoArtPaddingMode
+            )
+            try {
+                p.replaceMediaItem(currentIndex, updatedItem)
+                p.seekTo(currentIndex, currentPos)
+                android.util.Log.d("AutoDisplayDiag", "Successfully updated artwork mid-track for ${currentSong.title}")
+            } catch (e: Exception) {
+                android.util.Log.w("AutoDisplayDiag", "Error replacing media item for mid-track artwork update", e)
+            }
+        }
+        notifyAutoChildrenChanged(session)
+    }
+
     override fun onDestroy() {
         android.util.Log.i("MusicPlaybackService", "onDestroy called")
+        if (instance == this) {
+            instance = null
+        }
+        unregisterDisplayListener()
         DeviceConnectionReceiver.unregister(applicationContext)
         sharedSession?.let { session ->
             try {
@@ -1000,6 +1170,7 @@ class MusicPlaybackService : MediaLibraryService() {
             }
 
             val isAutoController = isAndroidAutoController(controller)
+            updateActiveAutoSessionHints(controller.connectionHints, null, isAutoController, applicationContext)
             android.util.Log.d(
                 "AutoArtworkDiag",
                 "onConnect: controllerPkg=${controller.packageName}, uid=${controller.uid}, isAutoController=$isAutoController"
@@ -1208,11 +1379,27 @@ class MusicPlaybackService : MediaLibraryService() {
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
+        override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+            super.onDisconnected(session, controller)
+            if (isAndroidAutoController(controller)) {
+                val remainingAuto = session.connectedControllers.any { isAndroidAutoController(it) }
+                if (!remainingAuto) {
+                    isAutoControllerConnected = false
+                    activeAutoPanelType = null
+                    activeAutoDisplaySizeHintPx = -1
+                    android.util.Log.d("AutoDisplayDiag", "All Android Auto controllers disconnected. Reset active Auto session hints.")
+                }
+            }
+        }
+
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<MediaItem>> {
+            val isAuto = isAndroidAutoController(browser)
+            updateActiveAutoSessionHints(browser.connectionHints, params?.extras, isAuto, applicationContext)
+
             val playbackManager = PlaybackManager.getInstance(applicationContext, settingsDataStore, musicDatabase)
             val isPlaying = playbackManager.isPlaying.value
             val activeRootItem = if (isPlaying) showPlayScreenItem else rootItem
@@ -1242,6 +1429,9 @@ class MusicPlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val isAuto = isAndroidAutoController(browser)
+            updateActiveAutoSessionHints(browser.connectionHints, params?.extras, isAuto, applicationContext)
+
             val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
 
             serviceScope.launch {
@@ -1825,9 +2015,11 @@ fun getArtworkBytesForSong(
     panelType: AutoPanelType? = null,
     safeZoneRatio: Float = 0.60f
 ): ByteArray? {
-    val effectivePanelType = panelType ?: ArtCropFillHelper.determineAutoPanelType(
-        safeZoneRatio = safeZoneRatio
-    )
+    val effectivePanelType = panelType
+        ?: MusicPlaybackService.activeAutoPanelType
+        ?: ArtCropFillHelper.determineAutoPanelType(
+            safeZoneRatio = safeZoneRatio
+        )
     val cacheKey = song.id xor (effectivePanelType.ordinal.toLong() shl 32)
     val cachedBytes = artworkBytesCache[cacheKey]
     if (cachedBytes != null && cachedBytes.isNotEmpty()) {
@@ -1916,7 +2108,7 @@ fun getEffectiveAutoSafeZoneRatio(
         connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true -> connectionHints.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")
         connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true -> connectionHints.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")
         connectionHints?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true -> connectionHints.getInt("EXTRA_MEDIA_ART_SIZE_HINT_PX")
-        else -> -1
+        else -> MusicPlaybackService.activeAutoDisplaySizeHintPx
     }
 
     if (sizeHintPx > 0) {
@@ -1965,17 +2157,37 @@ fun songToMediaItem(
     hasMapsSuggestions: Boolean = false,
     panelType: AutoPanelType? = null
 ): MediaItem {
+    val hasExplicitHints = surfaceContainer != null || configuration != null ||
+        extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true ||
+        extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true ||
+        extras?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true ||
+        connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true ||
+        connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true ||
+        connectionHints?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true
+
     val artUri = if (!showAlbumArt) {
         null
     } else if (includeArtworkData && context != null) {
-        val effectivePanelType = panelType ?: ArtCropFillHelper.determineAutoPanelType(
-            surfaceContainer = surfaceContainer,
-            configuration = configuration,
-            extras = extras,
-            connectionHints = connectionHints,
-            hasMapsSuggestions = hasMapsSuggestions,
-            safeZoneRatio = safeZoneRatio
-        )
+        val effectivePanelType = panelType
+            ?: (if (hasExplicitHints) {
+                ArtCropFillHelper.determineAutoPanelType(
+                    surfaceContainer = surfaceContainer,
+                    configuration = configuration,
+                    extras = extras,
+                    connectionHints = connectionHints,
+                    hasMapsSuggestions = hasMapsSuggestions,
+                    safeZoneRatio = safeZoneRatio
+                )
+            } else null)
+            ?: MusicPlaybackService.activeAutoPanelType
+            ?: ArtCropFillHelper.determineAutoPanelType(
+                surfaceContainer = surfaceContainer,
+                configuration = configuration,
+                extras = extras,
+                connectionHints = connectionHints,
+                hasMapsSuggestions = hasMapsSuggestions,
+                safeZoneRatio = safeZoneRatio
+            )
 
         val autoArtUri = AutoArtworkCache.getAutoArtwork(
             context = context,
@@ -2039,14 +2251,26 @@ fun songToMediaItem(
     }
 
     val artBytes = if (includeArtworkData && showAlbumArt && context != null) {
-        val effectivePanelType = panelType ?: ArtCropFillHelper.determineAutoPanelType(
-            surfaceContainer = surfaceContainer,
-            configuration = configuration,
-            extras = extras,
-            connectionHints = connectionHints,
-            hasMapsSuggestions = hasMapsSuggestions,
-            safeZoneRatio = safeZoneRatio
-        )
+        val effectivePanelType = panelType
+            ?: (if (hasExplicitHints) {
+                ArtCropFillHelper.determineAutoPanelType(
+                    surfaceContainer = surfaceContainer,
+                    configuration = configuration,
+                    extras = extras,
+                    connectionHints = connectionHints,
+                    hasMapsSuggestions = hasMapsSuggestions,
+                    safeZoneRatio = safeZoneRatio
+                )
+            } else null)
+            ?: MusicPlaybackService.activeAutoPanelType
+            ?: ArtCropFillHelper.determineAutoPanelType(
+                surfaceContainer = surfaceContainer,
+                configuration = configuration,
+                extras = extras,
+                connectionHints = connectionHints,
+                hasMapsSuggestions = hasMapsSuggestions,
+                safeZoneRatio = safeZoneRatio
+            )
         getArtworkBytesForSong(context, song, stretchArt, effectivePanelType, safeZoneRatio)
     } else null
 

@@ -17,7 +17,9 @@ object AutoArtworkCache {
         safeZoneRatio: Float,
         paddingModeStr: String
     ): Uri? {
-        val panelType = ArtCropFillHelper.determineAutoPanelType()
+        val panelType = MusicPlaybackService.activeAutoPanelType ?: ArtCropFillHelper.determineAutoPanelType(
+            safeZoneRatio = safeZoneRatio
+        )
         return getAutoArtwork(
             context = context,
             song = song,
@@ -38,13 +40,33 @@ object AutoArtworkCache {
         paddingModeStr: String = "FILL",
         safeZoneRatio: Float = 0.60f
     ): Uri? {
-        val panelType = ArtCropFillHelper.determineAutoPanelType(
-            surfaceContainer = surfaceContainer,
-            configuration = configuration,
-            extras = extras,
-            connectionHints = connectionHints,
-            hasMapsSuggestions = hasMapsSuggestions
-        )
+        val hasExplicitHints = surfaceContainer != null || configuration != null ||
+            extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true ||
+            extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true ||
+            extras?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true ||
+            connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true ||
+            connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true ||
+            connectionHints?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true
+
+        val panelType = (if (hasExplicitHints) {
+            ArtCropFillHelper.determineAutoPanelType(
+                surfaceContainer = surfaceContainer,
+                configuration = configuration,
+                extras = extras,
+                connectionHints = connectionHints,
+                hasMapsSuggestions = hasMapsSuggestions,
+                safeZoneRatio = safeZoneRatio
+            )
+        } else null)
+            ?: MusicPlaybackService.activeAutoPanelType
+            ?: ArtCropFillHelper.determineAutoPanelType(
+                surfaceContainer = surfaceContainer,
+                configuration = configuration,
+                extras = extras,
+                connectionHints = connectionHints,
+                hasMapsSuggestions = hasMapsSuggestions,
+                safeZoneRatio = safeZoneRatio
+            )
         return getAutoArtwork(context, song, panelType, paddingModeStr, safeZoneRatio)
     }
 
