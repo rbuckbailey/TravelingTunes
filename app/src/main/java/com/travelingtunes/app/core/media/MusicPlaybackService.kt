@@ -1484,6 +1484,7 @@ class MusicPlaybackService : MediaLibraryService() {
                                 song = it,
                                 context = applicationContext,
                                 showAlbumArt = showArt,
+                                includeArtworkData = false,
                                 isForAuto = true,
                                 safeZoneRatio = ratio,
                                 paddingModeStr = autoDisplaySettings.autoArtPaddingMode,
@@ -1505,6 +1506,7 @@ class MusicPlaybackService : MediaLibraryService() {
                                 song = it,
                                 context = applicationContext,
                                 showAlbumArt = showArt,
+                                includeArtworkData = false,
                                 isForAuto = true,
                                 safeZoneRatio = ratio,
                                 paddingModeStr = autoDisplaySettings.autoArtPaddingMode,
@@ -1669,7 +1671,7 @@ class MusicPlaybackService : MediaLibraryService() {
                             else -> emptyList()
                         }
                         val pagedSongs = paginateDomainList(songs)
-                        items.addAll(pagedSongs.map { songToMediaItem(it, applicationContext, isForAuto = true, safeZoneRatio = autoDisplaySettings.autoSafeZoneRatio, paddingModeStr = autoDisplaySettings.autoArtPaddingMode) })
+                        items.addAll(pagedSongs.map { songToMediaItem(it, applicationContext, includeArtworkData = false, isForAuto = true, safeZoneRatio = autoDisplaySettings.autoSafeZoneRatio, paddingModeStr = autoDisplaySettings.autoArtPaddingMode) })
                     }
                 }
 
@@ -1760,7 +1762,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     }
                 }
 
-                val mediaItems = results.map { songToMediaItem(it, applicationContext) }
+                val mediaItems = results.map { songToMediaItem(it, applicationContext, includeArtworkData = false) }
                 val fromIndex = (page * pageSize).coerceIn(0, mediaItems.size)
                 val toIndex = (fromIndex + pageSize).coerceIn(fromIndex, mediaItems.size)
                 val pagedList = mediaItems.subList(fromIndex, toIndex)
@@ -1860,8 +1862,15 @@ class MusicPlaybackService : MediaLibraryService() {
                         val albumName = requestedId.removePrefix("album_")
                         val songs = allSongs.filter { it.album.equals(albumName, ignoreCase = true) }
                         if (songs.isNotEmpty()) {
+                            playbackManager.setRepeatMode(RepeatMode.ALBUM)
+                            playbackManager.setShuffleMode(ShuffleMode.OFF)
                             val targetSong = songs.first()
-                            val (activeQueue, activeIndex) = playbackManager.buildActiveQueue(targetSong = targetSong, baseList = allSongs)
+                            val (activeQueue, activeIndex) = playbackManager.buildActiveQueue(
+                                targetSong = targetSong,
+                                repeatMode = RepeatMode.ALBUM,
+                                shuffleMode = ShuffleMode.OFF,
+                                baseList = allSongs
+                            )
                             resolvedSongs.addAll(activeQueue)
                             playStartIndex = activeIndex
                         }
@@ -1869,8 +1878,15 @@ class MusicPlaybackService : MediaLibraryService() {
                         val artistName = requestedId.removePrefix("artist_")
                         val songs = allSongs.filter { it.artist.equals(artistName, ignoreCase = true) }
                         if (songs.isNotEmpty()) {
+                            playbackManager.setRepeatMode(RepeatMode.ARTIST)
+                            playbackManager.setShuffleMode(ShuffleMode.OFF)
                             val targetSong = songs.first()
-                            val (activeQueue, activeIndex) = playbackManager.buildActiveQueue(targetSong = targetSong, baseList = allSongs)
+                            val (activeQueue, activeIndex) = playbackManager.buildActiveQueue(
+                                targetSong = targetSong,
+                                repeatMode = RepeatMode.ARTIST,
+                                shuffleMode = ShuffleMode.OFF,
+                                baseList = allSongs
+                            )
                             resolvedSongs.addAll(activeQueue)
                             playStartIndex = activeIndex
                         }
@@ -1954,7 +1970,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         val shuffled = allSongs.shuffled()
                         resolvedItems.addAll(shuffled.mapIndexed { idx, s -> songToMediaItem(s, applicationContext, includeArtworkData = (idx == 0), isForAuto = true, safeZoneRatio = autoDisplaySettings.autoSafeZoneRatio, paddingModeStr = autoDisplaySettings.autoArtPaddingMode) })
                     } else if (song != null) {
-                        resolvedItems.add(songToMediaItem(song, applicationContext, includeArtworkData = true, isForAuto = true, safeZoneRatio = autoDisplaySettings.autoSafeZoneRatio, paddingModeStr = autoDisplaySettings.autoArtPaddingMode))
+                        resolvedItems.add(songToMediaItem(song, applicationContext, includeArtworkData = (resolvedItems.isEmpty()), isForAuto = true, safeZoneRatio = autoDisplaySettings.autoSafeZoneRatio, paddingModeStr = autoDisplaySettings.autoArtPaddingMode))
                     } else if (item.mediaId.startsWith("album_")) {
                         val albumName = item.mediaId.removePrefix("album_")
                         val albumSongs = allSongs.filter { it.album.equals(albumName, ignoreCase = true) }
@@ -1984,7 +2000,9 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 }
 
-private val artworkBytesCache = android.util.LruCache<Long, ByteArray>(30)
+private val artworkBytesCache = object : android.util.LruCache<Long, ByteArray>(5 * 1024 * 1024) {
+    override fun sizeOf(key: Long, value: ByteArray): Int = value.size
+}
 
 fun processAutoArtworkBytes(
     bytes: ByteArray,
@@ -1995,17 +2013,26 @@ fun processAutoArtworkBytes(
     if (panelType == AutoPanelType.FULL_LANDSCAPE) {
         return bytes
     }
-    val bmp = com.travelingtunes.app.feature.player.decodeSampledBitmapFromByteArray(bytes, 800, 800) ?: return bytes
-    val mode = if (stretchArt) ArtCropFillMode.STRETCH else ArtCropFillMode.FILL
-    val canvasBmp = ArtCropFillHelper.processAutoArtworkForPanel(
-        original = bmp,
-        panelType = panelType,
-        mode = mode,
-        canvasDim = 800
-    )
-    val stream = java.io.ByteArrayOutputStream()
-    canvasBmp.compress(Bitmap.CompressFormat.JPEG, 85, stream)
-    return stream.toByteArray()
+    return try {
+        val bmp = com.travelingtunes.app.feature.player.decodeSampledBitmapFromByteArray(bytes, 800, 800) ?: return bytes
+        val mode = if (stretchArt) ArtCropFillMode.STRETCH else ArtCropFillMode.FILL
+        val canvasBmp = ArtCropFillHelper.processAutoArtworkForPanel(
+            original = bmp,
+            panelType = panelType,
+            mode = mode,
+            canvasDim = 800
+        )
+        val stream = java.io.ByteArrayOutputStream()
+        canvasBmp.compress(Bitmap.CompressFormat.JPEG, 85, stream)
+        val result = stream.toByteArray()
+        if (canvasBmp != bmp) {
+            try { canvasBmp.recycle() } catch (_: Throwable) {}
+        }
+        try { bmp.recycle() } catch (_: Throwable) {}
+        result
+    } catch (_: Throwable) {
+        bytes
+    }
 }
 
 fun getArtworkBytesForSong(
@@ -2087,7 +2114,7 @@ fun getArtworkBytesForSong(
         } finally {
             try { mmr.release() } catch (_: Exception) {}
         }
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         return null
     }
 }
@@ -2145,7 +2172,7 @@ fun songToMediaItem(
     song: Song,
     context: Context? = null,
     showAlbumArt: Boolean = true,
-    includeArtworkData: Boolean = true,
+    includeArtworkData: Boolean = false,
     stretchArt: Boolean = false,
     isForAuto: Boolean = true,
     safeZoneRatio: Float = MusicPlaybackService.currentAutoDisplaySettings.autoSafeZoneRatio,
@@ -2167,7 +2194,9 @@ fun songToMediaItem(
 
     val artUri = if (!showAlbumArt) {
         null
-    } else if (includeArtworkData && context != null) {
+    } else if (!includeArtworkData) {
+        song.artworkUri
+    } else if (context != null) {
         val effectivePanelType = panelType
             ?: (if (hasExplicitHints) {
                 ArtCropFillHelper.determineAutoPanelType(

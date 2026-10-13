@@ -888,14 +888,12 @@ fun SongPickerBottomSheet(
                                         artVersion = artVersion,
                                         onPlay = {
                                             coroutineScope.launch {
-                                                val albumSongs = musicDatabase.getSongsByAlbum(album.name)
-                                                val filteredSongs = if (selectedGenre != null || selectedArtist != null) {
-                                                    albumSongs.filter {
-                                                        (selectedGenre == null || it.genre.equals(selectedGenre, true)) &&
-                                                        (selectedArtist == null || it.artist.equals(selectedArtist, true))
-                                                    }
-                                                } else albumSongs
-                                                val playSongs = if (filteredSongs.isNotEmpty()) filteredSongs else albumSongs
+                                                val albumSongs = if (album.artist.isNotBlank()) {
+                                                    musicDatabase.getSongsByAlbumAndArtist(album.name, album.artist)
+                                                } else {
+                                                    musicDatabase.getSongsByAlbum(album.name)
+                                                }
+                                                val playSongs = albumSongs.ifEmpty { musicDatabase.getSongsByAlbum(album.name) }
                                                 if (playSongs.isNotEmpty()) {
                                                     playbackManager.setPlaylistAndPlay(playSongs, 0)
                                                     playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.ALBUM)
@@ -905,27 +903,23 @@ fun SongPickerBottomSheet(
                                         },
                                         onPlayNext = {
                                             coroutineScope.launch {
-                                                val albumSongs = musicDatabase.getSongsByAlbum(album.name)
-                                                val filteredSongs = if (selectedGenre != null || selectedArtist != null) {
-                                                    albumSongs.filter {
-                                                        (selectedGenre == null || it.genre.equals(selectedGenre, true)) &&
-                                                        (selectedArtist == null || it.artist.equals(selectedArtist, true))
-                                                    }
-                                                } else albumSongs
-                                                val playNextSongs = if (filteredSongs.isNotEmpty()) filteredSongs else albumSongs
+                                                val albumSongs = if (album.artist.isNotBlank()) {
+                                                    musicDatabase.getSongsByAlbumAndArtist(album.name, album.artist)
+                                                } else {
+                                                    musicDatabase.getSongsByAlbum(album.name)
+                                                }
+                                                val playNextSongs = albumSongs.ifEmpty { musicDatabase.getSongsByAlbum(album.name) }
                                                 playbackManager.playNext(playNextSongs)
                                             }
                                         },
                                         onAddToQueue = {
                                             coroutineScope.launch {
-                                                val albumSongs = musicDatabase.getSongsByAlbum(album.name)
-                                                val filteredSongs = if (selectedGenre != null || selectedArtist != null) {
-                                                    albumSongs.filter {
-                                                        (selectedGenre == null || it.genre.equals(selectedGenre, true)) &&
-                                                        (selectedArtist == null || it.artist.equals(selectedArtist, true))
-                                                    }
-                                                } else albumSongs
-                                                val addSongs = if (filteredSongs.isNotEmpty()) filteredSongs else albumSongs
+                                                val albumSongs = if (album.artist.isNotBlank()) {
+                                                    musicDatabase.getSongsByAlbumAndArtist(album.name, album.artist)
+                                                } else {
+                                                    musicDatabase.getSongsByAlbum(album.name)
+                                                }
+                                                val addSongs = albumSongs.ifEmpty { musicDatabase.getSongsByAlbum(album.name) }
                                                 playbackManager.addSongsToQueue(addSongs)
                                             }
                                         },
@@ -974,11 +968,7 @@ fun SongPickerBottomSheet(
                                         artist = artist,
                                         onPlay = {
                                             coroutineScope.launch {
-                                                val artistSongs = if (selectedGenre != null) {
-                                                    musicDatabase.getSongsByGenre(selectedGenre!!).filter { it.artist.equals(artist, true) }
-                                                } else {
-                                                    musicDatabase.getSongsByArtist(artist)
-                                                }
+                                                val artistSongs = musicDatabase.getSongsByArtist(artist)
                                                 if (artistSongs.isNotEmpty()) {
                                                     playbackManager.setPlaylistAndPlay(artistSongs, 0)
                                                     playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.ARTIST)
@@ -988,21 +978,13 @@ fun SongPickerBottomSheet(
                                         },
                                         onPlayNext = {
                                             coroutineScope.launch {
-                                                val allSongs = if (selectedGenre != null) {
-                                                    musicDatabase.getSongsByGenre(selectedGenre!!).filter { it.artist.equals(artist, true) }
-                                                } else {
-                                                    musicDatabase.getSongsByArtist(artist)
-                                                }
+                                                val allSongs = musicDatabase.getSongsByArtist(artist)
                                                 playbackManager.playNext(allSongs)
                                             }
                                         },
                                         onAddToQueue = {
                                             coroutineScope.launch {
-                                                val allSongs = if (selectedGenre != null) {
-                                                    musicDatabase.getSongsByGenre(selectedGenre!!).filter { it.artist.equals(artist, true) }
-                                                } else {
-                                                    musicDatabase.getSongsByArtist(artist)
-                                                }
+                                                val allSongs = musicDatabase.getSongsByArtist(artist)
                                                 playbackManager.addSongsToQueue(allSongs)
                                             }
                                         },

@@ -476,13 +476,22 @@ fun PlayerScreen(
     }
 
     var isProgrammaticScroll by remember { mutableStateOf(false) }
+    var isUserSwiping by remember { mutableStateOf(false) }
 
-    // Sync pagerState -> PlaybackManager when user swipes pager to a settled page
+    // Track user drag / swipe state on pager to distinguish user swipes from playlist updates
+    LaunchedEffect(pagerState.isScrollInProgress, isProgrammaticScroll) {
+        if (pagerState.isScrollInProgress && !isProgrammaticScroll) {
+            isUserSwiping = true
+        }
+    }
+
+    // Sync pagerState -> PlaybackManager only when user swipes pager to a settled page
     LaunchedEffect(pagerState, isAnyOverlayOpen) {
         androidx.compose.runtime.snapshotFlow {
             Triple(pagerState.settledPage, pagerState.isScrollInProgress, isAnyOverlayOpen)
         }.collect { (settledPage, isScrolling, overlayOpen) ->
-            if (!isScrolling && !isProgrammaticScroll && !overlayOpen && currentPlaylist.isNotEmpty() && settledPage in currentPlaylist.indices) {
+            if (!isScrolling && isUserSwiping && !isProgrammaticScroll && !overlayOpen && currentPlaylist.isNotEmpty() && settledPage in currentPlaylist.indices) {
+                isUserSwiping = false
                 val selectedSong = currentPlaylist[settledPage]
                 if (selectedSong.id != currentSong?.id) {
                     playbackManager.playSongAtIndex(settledPage)

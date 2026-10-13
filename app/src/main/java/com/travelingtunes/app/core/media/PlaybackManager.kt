@@ -265,21 +265,29 @@ class PlaybackManager(
             android.util.Log.d("PlaybackManager", "onShuffleModeEnabledChanged: enabled=$shuffleModeEnabled, currentMode=${_shuffleMode.value}")
             if (shuffleModeEnabled && _shuffleMode.value == ShuffleMode.OFF) {
                 setShuffleMode(ShuffleMode.SONGS)
-            } else if (!shuffleModeEnabled && _shuffleMode.value != ShuffleMode.OFF) {
-                setShuffleMode(ShuffleMode.OFF)
             }
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             if (isInternalRepeatChange) return
             android.util.Log.d("PlaybackManager", "onRepeatModeChanged: repeatMode=$repeatMode, currentMode=${_repeatMode.value}")
-            val targetMode = when (repeatMode) {
-                Player.REPEAT_MODE_ONE -> RepeatMode.SONG
-                Player.REPEAT_MODE_ALL -> RepeatMode.ALBUM
-                else -> RepeatMode.OFF
-            }
-            if (_repeatMode.value != targetMode) {
-                setRepeatMode(targetMode)
+            when (repeatMode) {
+                Player.REPEAT_MODE_ONE -> {
+                    if (_repeatMode.value != RepeatMode.SONG) {
+                        setRepeatMode(RepeatMode.SONG)
+                    }
+                }
+                Player.REPEAT_MODE_ALL -> {
+                    val isAlreadyGroupMode = _repeatMode.value in listOf(RepeatMode.ALBUM, RepeatMode.ARTIST, RepeatMode.GENRE, RepeatMode.FOLDER)
+                    if (!isAlreadyGroupMode) {
+                        setRepeatMode(RepeatMode.ALBUM)
+                    }
+                }
+                Player.REPEAT_MODE_OFF -> {
+                    if (_repeatMode.value != RepeatMode.OFF) {
+                        setRepeatMode(RepeatMode.OFF)
+                    }
+                }
             }
         }
     }
@@ -607,30 +615,29 @@ class PlaybackManager(
     fun shuffleAllSongs() {
         MusicPlaybackService.startService(context)
 
-        _repeatMode.value = RepeatMode.OFF
-        player.repeatMode = Player.REPEAT_MODE_OFF
-        _shuffleMode.value = ShuffleMode.SONGS
-
         scope.launch(Dispatchers.IO) {
-            val sourceSongs = if (masterPlaylist.isNotEmpty()) {
-                masterPlaylist
+            val dbSongs = musicDatabase?.getAllSongs().orEmpty()
+            val repoSongs = if (dbSongs.isEmpty()) MediaStoreRepository(context).getAllSongs() else emptyList()
+            val allSongs = if (dbSongs.isNotEmpty()) dbSongs else repoSongs
+            val sourceSongs = if (allSongs.isNotEmpty()) {
+                val sorted = sortLibrarySongs(allSongs)
+                masterPlaylist = sorted
+                sorted
             } else {
-                val dbSongs = musicDatabase?.getAllSongs() ?: emptyList()
-                val repoSongs = if (dbSongs.isEmpty()) MediaStoreRepository(context).getAllSongs() else emptyList()
-                val allSongs = if (dbSongs.isNotEmpty()) dbSongs else repoSongs
-                if (allSongs.isNotEmpty()) {
-                    val sorted = sortLibrarySongs(allSongs)
-                    masterPlaylist = sorted
-                    unshuffledPlaylist = sorted
-                    sorted
-                } else {
-                    unshuffledPlaylist.ifEmpty { _currentPlaylist.value }
-                }
+                masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { _currentPlaylist.value } }
             }
 
             if (sourceSongs.isEmpty()) return@launch
 
-            val firstSong = sourceSongs.random()
+            unshuffledPlaylist = sortLibrarySongs(sourceSongs)
+
+            val currentSong = _currentSong.value
+            val candidates = if (sourceSongs.size > 1 && currentSong != null) {
+                sourceSongs.filter { it.id != currentSong.id }
+            } else {
+                sourceSongs
+            }
+            val firstSong = (if (candidates.isNotEmpty()) candidates else sourceSongs).random()
             val remainingSongs = sourceSongs.filter { it.id != firstSong.id }.shuffled()
             val fullPlaylist = listOf(firstSong) + remainingSongs
 
@@ -639,16 +646,31 @@ class PlaybackManager(
             }
 
             withContext(Dispatchers.Main) {
-                _currentPlaylist.value = fullPlaylist
-                _currentSong.value = firstSong
+                isInternalRepeatChange = true
+                isInternalShuffleChange = true
+                try {
+                    _repeatMode.value = RepeatMode.OFF
+                    _shuffleMode.value = ShuffleMode.SONGS
 
-                player.shuffleModeEnabled = false
-                player.setMediaItems(fullMediaItems, 0, 0L)
-                player.prepare()
-                player.play()
+                    val p = getValidPlayer()
+                    p.repeatMode = Player.REPEAT_MODE_OFF
+                    p.shuffleModeEnabled = false
 
-                AlbumArtCache.instance.preCacheSurroundingSongs(context, fullPlaylist, 0)
-                persistCurrentPlaybackState()
+                    _currentPlaylist.value = fullPlaylist
+                    _currentSong.value = firstSong
+
+                    p.setMediaItems(fullMediaItems, 0, 0L)
+                    p.prepare()
+                    p.play()
+
+                    android.util.Log.i("PlaybackManager", "shuffleAllSongs: Started new shuffle queue of ${fullPlaylist.size} songs. New track: '${firstSong.title}' by '${firstSong.artist}'")
+
+                    AlbumArtCache.instance.preCacheSurroundingSongs(context, fullPlaylist, 0)
+                    persistCurrentPlaybackState()
+                } finally {
+                    isInternalRepeatChange = false
+                    isInternalShuffleChange = false
+                }
             }
         }
     }
@@ -1130,15 +1152,23 @@ class PlaybackManager(
             scope.launch(Dispatchers.IO) {
                 ensureMasterPlaylistLoaded()
                 withContext(Dispatchers.Main) {
-                    updateQueuePreservingCurrentSong(clearPriorSongs, resetPosition, autoPlay, overrideCurrentSong)
+                    if (masterPlaylist.isNotEmpty()) {
+                        updateQueuePreservingCurrentSong(clearPriorSongs, resetPosition, autoPlay, overrideCurrentSong)
+                    }
                 }
             }
             return
         }
-        val rawBase = if (_shuffleMode.value != ShuffleMode.OFF) {
-            masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { playlist } }
-        } else {
-            unshuffledPlaylist.ifEmpty { masterPlaylist.ifEmpty { playlist } }
+        val rawBase = when {
+            _repeatMode.value in listOf(RepeatMode.ALBUM, RepeatMode.ARTIST, RepeatMode.GENRE, RepeatMode.FOLDER) -> {
+                masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { playlist } }
+            }
+            _shuffleMode.value != ShuffleMode.OFF -> {
+                masterPlaylist.ifEmpty { unshuffledPlaylist.ifEmpty { playlist } }
+            }
+            else -> {
+                unshuffledPlaylist.ifEmpty { masterPlaylist.ifEmpty { playlist } }
+            }
         }
         if (rawBase.isEmpty()) return
 
@@ -1199,6 +1229,7 @@ class PlaybackManager(
             val targetTrack = albumSongs.firstOrNull() ?: current
 
             withContext(Dispatchers.Main) {
+                unshuffledPlaylist = masterPlaylist
                 _shuffleMode.value = ShuffleMode.OFF
                 _repeatMode.value = RepeatMode.ALBUM
 
@@ -1220,6 +1251,7 @@ class PlaybackManager(
             val targetTrack = artistSongs.firstOrNull() ?: current
 
             withContext(Dispatchers.Main) {
+                unshuffledPlaylist = masterPlaylist
                 _shuffleMode.value = ShuffleMode.OFF
                 _repeatMode.value = RepeatMode.ARTIST
 
@@ -1244,6 +1276,7 @@ class PlaybackManager(
             val targetTrack = folderSongs.firstOrNull() ?: current
 
             withContext(Dispatchers.Main) {
+                unshuffledPlaylist = masterPlaylist
                 _shuffleMode.value = ShuffleMode.OFF
                 _repeatMode.value = RepeatMode.FOLDER
 

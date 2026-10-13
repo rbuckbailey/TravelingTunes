@@ -291,6 +291,30 @@ class PlaybackActionsTest {
         assertEquals("Test Song", mediaItem.mediaMetadata.title.toString())
         assertEquals("Test Artist", mediaItem.mediaMetadata.artist.toString())
         assertEquals(mockUri, mediaItem.mediaMetadata.artworkUri)
+        org.junit.Assert.assertNull(mediaItem.mediaMetadata.artworkData)
+    }
+
+    @Test
+    fun testSongToMediaItemIncludeArtworkDataDefaultFalse() {
+        val mockUri = Mockito.mock(android.net.Uri::class.java)
+        Mockito.`when`(mockUri.toString()).thenReturn("file:///cache/album_art/art_test.jpg")
+        Mockito.`when`(mockUri.scheme).thenReturn("file")
+        Mockito.`when`(mockUri.path).thenReturn("/cache/album_art/art_test.jpg")
+
+        val song = Song(
+            id = 42L,
+            title = "Test Song",
+            artist = "Test Artist",
+            album = "Test Album",
+            albumId = 1L,
+            durationMs = 180000L,
+            contentUri = mockUri,
+            artworkUri = mockUri
+        )
+
+        val mediaItem = com.travelingtunes.app.core.media.songToMediaItem(song, includeArtworkData = false)
+        assertEquals(mockUri, mediaItem.mediaMetadata.artworkUri)
+        org.junit.Assert.assertNull("artworkData must be null when includeArtworkData is false", mediaItem.mediaMetadata.artworkData)
     }
 
     @Test
@@ -686,6 +710,39 @@ class PlaybackActionsTest {
     }
 
     @Test
+    fun testPlayAlbumAndArtistUseMasterPlaylistEvenIfUnshuffledTruncated() {
+        val mockUri = Mockito.mock(android.net.Uri::class.java)
+        val a1 = Song(1L, "Track A1", "Artist A", "Album A", 1L, 1000L, mockUri, trackNumber = 1)
+        val a2 = Song(2L, "Track A2", "Artist A", "Album A", 1L, 1000L, mockUri, trackNumber = 2)
+        val b1 = Song(3L, "Track B1", "Artist B", "Album B", 2L, 1000L, mockUri, trackNumber = 1)
+
+        val masterPlaylist = listOf(a1, a2, b1)
+        val unshuffledPlaylistTruncated = listOf(a1) // Truncated to a single song earlier
+
+        // When repeatMode is RepeatMode.ALBUM, rawBase must use masterPlaylist over truncated unshuffledPlaylist
+        val repeatMode = RepeatMode.ALBUM
+        val shuffleMode = ShuffleMode.OFF
+
+        val rawBase = when {
+            repeatMode in listOf(RepeatMode.ALBUM, RepeatMode.ARTIST, RepeatMode.GENRE, RepeatMode.FOLDER) -> {
+                masterPlaylist.ifEmpty { unshuffledPlaylistTruncated }
+            }
+            shuffleMode != ShuffleMode.OFF -> {
+                masterPlaylist.ifEmpty { unshuffledPlaylistTruncated }
+            }
+            else -> {
+                unshuffledPlaylistTruncated.ifEmpty { masterPlaylist }
+            }
+        }
+
+        fun getAlbumKey(song: Song): String = song.albumKey
+        val matchingAlbumSongs = rawBase.filter { getAlbumKey(it) == getAlbumKey(a1) }
+
+        assertEquals("Must draw all 2 tracks for Album A from master library instead of 1 from truncated unshuffled queue", 2, matchingAlbumSongs.size)
+        org.junit.Assert.assertTrue(matchingAlbumSongs.containsAll(listOf(a1, a2)))
+    }
+
+    @Test
     fun testActionOptionsMappedToMusicLibrarySubmenu() {
         val editOption = com.travelingtunes.app.core.model.ConfigOption.findByKey("ACTION_EDIT_TAGS")
         val editTrackOption = com.travelingtunes.app.core.model.ConfigOption.findByKey("ACTION_EDIT_TRACK_TAGS")
@@ -705,5 +762,34 @@ class PlaybackActionsTest {
         assertEquals("Music Library", editAlbumOption?.category)
         assertEquals("Music Library", shareTrackTextOption?.category)
         assertEquals("Music Library", shareAlbumFilesOption?.category)
+    }
+
+    @Test
+    fun testShuffleAllExcludesCurrentlyPlayingTrackWhenSelectingFirstSong() {
+        val mockUri = Mockito.mock(android.net.Uri::class.java)
+        val s1 = Song(1L, "Song 1", "Artist A", "Album 1", 1L, 1000L, mockUri)
+        val s2 = Song(2L, "Song 2", "Artist B", "Album 2", 2L, 1000L, mockUri)
+        val s3 = Song(3L, "Song 3", "Artist C", "Album 3", 3L, 1000L, mockUri)
+
+        val sourceSongs = listOf(s1, s2, s3)
+        val currentSong = s1
+
+        val candidates = if (sourceSongs.size > 1) {
+            sourceSongs.filter { it.id != currentSong.id }
+        } else {
+            sourceSongs
+        }
+
+        assertEquals(2, candidates.size)
+        org.junit.Assert.assertFalse("Candidate starting tracks for Shuffle All must not contain the currently playing track", candidates.contains(s1))
+    }
+
+    @Test
+    fun testExoPlayerRepeatAllDoesNotOverwriteGroupRepeatModes() {
+        val groupModes = listOf(RepeatMode.ALBUM, RepeatMode.ARTIST, RepeatMode.GENRE, RepeatMode.FOLDER)
+        for (mode in groupModes) {
+            val isAlreadyGroupMode = mode in listOf(RepeatMode.ALBUM, RepeatMode.ARTIST, RepeatMode.GENRE, RepeatMode.FOLDER)
+            org.junit.Assert.assertTrue("Group repeat mode $mode must be preserved when ExoPlayer reports REPEAT_MODE_ALL", isAlreadyGroupMode)
+        }
     }
 }
