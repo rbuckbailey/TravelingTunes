@@ -531,31 +531,33 @@ object ArtCropFillHelper {
     ): Bitmap {
         return when (panelType) {
             AutoPanelType.FULL_LANDSCAPE -> {
-                // Full-size or large landscape panel: show full album art in a square, no preprocessing needed
-                if (original.width == canvasDim && original.height == canvasDim) {
-                    original
-                } else {
-                    Bitmap.createScaledBitmap(original, canvasDim, canvasDim, true)
-                }
-            }
-            AutoPanelType.SMALL_PORTRAIT -> {
-                // Portrait-oriented small panel: preprocess artwork at 60% scale, centered
+                // Full-Screen Media Player: Requires artwork scaled to fill the 800x800 square canvas completely (safeZoneRatio = 1.0f)
                 processAutoDashboardCanvas(
                     original = original,
                     mode = mode,
                     canvasDim = canvasDim,
-                    safeZoneRatio = safeZoneRatio,
+                    safeZoneRatio = 1.0f,
+                    alignment = ArtAlignmentPosition.CENTER
+                )
+            }
+            AutoPanelType.SMALL_PORTRAIT -> {
+                // Portrait-oriented small panel / split dashboard card: safeZoneRatio = 0.60f - 0.80f
+                processAutoDashboardCanvas(
+                    original = original,
+                    mode = mode,
+                    canvasDim = canvasDim,
+                    safeZoneRatio = safeZoneRatio.coerceIn(0.60f, 0.80f),
                     alignment = ArtAlignmentPosition.CENTER
                 )
             }
             AutoPanelType.SMALL_PORTRAIT_MAPS -> {
                 // Portrait-oriented small panel with maps suggestions cutting off top:
-                // Preprocess artwork at 60% scale, bottom-aligned instead of centered
+                // Preprocess artwork at safeZoneRatio, bottom-aligned instead of centered
                 processAutoDashboardCanvas(
                     original = original,
                     mode = mode,
                     canvasDim = canvasDim,
-                    safeZoneRatio = safeZoneRatio,
+                    safeZoneRatio = safeZoneRatio.coerceIn(0.60f, 0.80f),
                     alignment = ArtAlignmentPosition.BOTTOM_CENTER
                 )
             }

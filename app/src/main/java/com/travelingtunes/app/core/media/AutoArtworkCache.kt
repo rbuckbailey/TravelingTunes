@@ -89,12 +89,11 @@ object AutoArtworkCache {
         paddingModeStr: String = "FILL",
         safeZoneRatio: Float = 0.60f
     ): Uri? {
-        if (panelType == AutoPanelType.FULL_LANDSCAPE) {
-            val rawUri = getRawArtworkUri(context, song)
-            if (rawUri != null) return rawUri
+        val ratio = if (panelType == AutoPanelType.FULL_LANDSCAPE) {
+            1.0f
+        } else {
+            safeZoneRatio.coerceIn(0.60f, 0.80f)
         }
-
-        val ratio = safeZoneRatio.coerceIn(0.15f, 1.00f)
         val ratioPercent = (ratio * 100).toInt()
         val mode = when (paddingModeStr.uppercase()) {
             "STRETCH" -> ArtCropFillMode.STRETCH

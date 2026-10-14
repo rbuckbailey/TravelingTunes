@@ -116,5 +116,54 @@ class ArtCropFillTest {
         assertEquals(160, centeredY)
         assertEquals(320, bottomY)
     }
+
+    @Test
+    fun testDetermineAutoPanelTypeSizeHintPx() {
+        val bundleSmall = org.mockito.Mockito.mock(android.os.Bundle::class.java)
+        org.mockito.Mockito.`when`(bundleSmall.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS")).thenReturn(true)
+        org.mockito.Mockito.`when`(bundleSmall.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")).thenReturn(250)
+
+        val typeSmall = ArtCropFillHelper.determineAutoPanelType(extras = bundleSmall)
+        assertEquals(AutoPanelType.SMALL_PORTRAIT, typeSmall)
+
+        val bundleLarge = org.mockito.Mockito.mock(android.os.Bundle::class.java)
+        org.mockito.Mockito.`when`(bundleLarge.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS")).thenReturn(true)
+        org.mockito.Mockito.`when`(bundleLarge.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")).thenReturn(480)
+
+        val typeLarge = ArtCropFillHelper.determineAutoPanelType(extras = bundleLarge)
+        assertEquals(AutoPanelType.FULL_LANDSCAPE, typeLarge)
+    }
+
+    @Test
+    fun testGetEffectiveAutoSafeZoneRatioForDisplayModes() {
+        val settings = com.travelingtunes.app.core.model.DisplaySettings(autoSafeZoneRatio = 0.80f, autoAdaptiveScaling = true)
+
+        val bundleLarge = org.mockito.Mockito.mock(android.os.Bundle::class.java)
+        org.mockito.Mockito.`when`(bundleLarge.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX")).thenReturn(true)
+        org.mockito.Mockito.`when`(bundleLarge.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")).thenReturn(500)
+
+        val ratioLarge = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(settings, extras = bundleLarge)
+        assertEquals(1.0f, ratioLarge, 0.001f)
+
+        val bundleSmall = org.mockito.Mockito.mock(android.os.Bundle::class.java)
+        org.mockito.Mockito.`when`(bundleSmall.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX")).thenReturn(true)
+        org.mockito.Mockito.`when`(bundleSmall.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")).thenReturn(200)
+
+        val ratioSmall = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(settings, extras = bundleSmall)
+        assertEquals(0.80f, ratioSmall, 0.001f)
+
+        val ratioLandscape = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(
+            settings,
+            panelType = AutoPanelType.FULL_LANDSCAPE
+        )
+        assertEquals(1.0f, ratioLandscape, 0.001f)
+
+        val ratioPortrait = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(
+            settings,
+            panelType = AutoPanelType.SMALL_PORTRAIT
+        )
+        assertEquals(0.80f, ratioPortrait, 0.001f)
+    }
 }
+
 

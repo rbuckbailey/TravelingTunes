@@ -80,6 +80,9 @@ class MusicPlaybackService : MediaLibraryService() {
         var activeAutoPanelType: AutoPanelType? = null
 
         @Volatile
+        var activeAutoSafeZoneRatio: Float = 0.80f
+
+        @Volatile
         var activeAutoDisplaySizeHintPx: Int = -1
 
         @Volatile
@@ -106,15 +109,32 @@ class MusicPlaybackService : MediaLibraryService() {
                     return Pair(p.x, p.y)
                 }
 
-                val lonDisplay = gearheadDisplays.firstOrNull { display ->
+                // 1. Check if an active Dashboard / split-view card display exists
+                val dashboardDisplay = gearheadDisplays.firstOrNull { display ->
                     val str = display.toString()
-                    str.contains("/lon") || str.contains("MediaService")
+                    val name = display.name.orEmpty()
+                    (str.contains("Dashboard", ignoreCase = true) || name.contains("Dashboard", ignoreCase = true) ||
+                     str.contains("MediaWidget", ignoreCase = true) || name.contains("MediaWidget", ignoreCase = true)) &&
+                     display.state == android.view.Display.STATE_ON
                 }
-                if (lonDisplay != null && lonDisplay.state == android.view.Display.STATE_ON) {
-                    val (w, h) = getDisplaySize(lonDisplay)
+                if (dashboardDisplay != null) {
+                    return AutoPanelType.SMALL_PORTRAIT
+                }
+
+                // 2. Check if an active MediaService / full-screen display (/lon or MediaService) exists
+                val mediaServiceDisplay = gearheadDisplays.firstOrNull { display ->
+                    val str = display.toString()
+                    val name = display.name.orEmpty()
+                    (str.contains("MediaService", ignoreCase = true) || name.contains("MediaService", ignoreCase = true) ||
+                     str.contains("/lon", ignoreCase = true)) &&
+                     display.state == android.view.Display.STATE_ON
+                }
+                if (mediaServiceDisplay != null) {
+                    val (w, h) = getDisplaySize(mediaServiceDisplay)
                     return if (w >= h) AutoPanelType.FULL_LANDSCAPE else AutoPanelType.SMALL_PORTRAIT
                 }
 
+                // 3. Fallback: Check any active Gearhead display (ignoring total projection display if portrait dashboard exists)
                 val activeDisplay = gearheadDisplays.firstOrNull { it.state == android.view.Display.STATE_ON }
                 if (activeDisplay != null) {
                     val (w, h) = getDisplaySize(activeDisplay)
@@ -144,21 +164,34 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
 
                 val dmType = detectAutoPanelTypeFromDisplayManager(context)
-                val resolvedType = dmType ?: ArtCropFillHelper.determineAutoPanelType(
-                    extras = extras,
-                    connectionHints = hints,
-                    safeZoneRatio = currentAutoDisplaySettings.autoSafeZoneRatio
-                )
+                val resolvedType = if (sizeHintPx > 0) {
+                    if (sizeHintPx > 320) AutoPanelType.FULL_LANDSCAPE else AutoPanelType.SMALL_PORTRAIT
+                } else {
+                    dmType ?: ArtCropFillHelper.determineAutoPanelType(
+                        extras = extras,
+                        connectionHints = hints,
+                        safeZoneRatio = currentAutoDisplaySettings.autoSafeZoneRatio
+                    )
+                }
+
+                val resolvedRatio = if (resolvedType == AutoPanelType.FULL_LANDSCAPE) {
+                    1.0f
+                } else {
+                    currentAutoDisplaySettings.autoSafeZoneRatio.coerceIn(0.60f, 0.80f)
+                }
 
                 val previousType = activeAutoPanelType
-                activeAutoPanelType = resolvedType
+                val previousRatio = activeAutoSafeZoneRatio
 
-                if (previousType != null && previousType != resolvedType) {
+                activeAutoPanelType = resolvedType
+                activeAutoSafeZoneRatio = resolvedRatio
+
+                if (previousType != resolvedType || previousRatio != resolvedRatio) {
                     context?.let { AutoArtworkCache.clearCache(it) }
                     artworkBytesCache.evictAll()
                     android.util.Log.i(
                         "AutoDisplayDiag",
-                        "Panel type changed mid-track from $previousType to $resolvedType. Refreshing current track artwork..."
+                        "Panel type/ratio changed mid-track ($previousType @ $previousRatio -> $resolvedType @ $resolvedRatio). Refreshing current track artwork..."
                     )
                     instance?.let { svc ->
                         svc.serviceScope.launch(Dispatchers.Main) {
@@ -169,7 +202,7 @@ class MusicPlaybackService : MediaLibraryService() {
 
                 android.util.Log.d(
                     "AutoDisplayDiag",
-                    "Updated active Auto session hints: sizeHintPx=$sizeHintPx, panelType=$resolvedType (from DM=$dmType), safeZoneRatio=${currentAutoDisplaySettings.autoSafeZoneRatio}"
+                    "Updated active Auto session hints: sizeHintPx=$sizeHintPx, panelType=$resolvedType (from DM=$dmType), safeZoneRatio=$resolvedRatio"
                 )
             }
         }
@@ -2007,20 +2040,20 @@ private val artworkBytesCache = object : android.util.LruCache<Long, ByteArray>(
 fun processAutoArtworkBytes(
     bytes: ByteArray,
     stretchArt: Boolean,
-    panelType: AutoPanelType = AutoPanelType.SMALL_PORTRAIT
+    panelType: AutoPanelType = AutoPanelType.SMALL_PORTRAIT,
+    safeZoneRatio: Float = 0.60f
 ): ByteArray {
     if (bytes.isEmpty()) return bytes
-    if (panelType == AutoPanelType.FULL_LANDSCAPE) {
-        return bytes
-    }
     return try {
         val bmp = com.travelingtunes.app.feature.player.decodeSampledBitmapFromByteArray(bytes, 800, 800) ?: return bytes
         val mode = if (stretchArt) ArtCropFillMode.STRETCH else ArtCropFillMode.FILL
+        val effectiveRatio = if (panelType == AutoPanelType.FULL_LANDSCAPE) 1.0f else safeZoneRatio.coerceIn(0.60f, 0.80f)
         val canvasBmp = ArtCropFillHelper.processAutoArtworkForPanel(
             original = bmp,
             panelType = panelType,
             mode = mode,
-            canvasDim = 800
+            canvasDim = 800,
+            safeZoneRatio = effectiveRatio
         )
         val stream = java.io.ByteArrayOutputStream()
         canvasBmp.compress(Bitmap.CompressFormat.JPEG, 85, stream)
@@ -2047,6 +2080,7 @@ fun getArtworkBytesForSong(
         ?: ArtCropFillHelper.determineAutoPanelType(
             safeZoneRatio = safeZoneRatio
         )
+    val effectiveRatio = if (effectivePanelType == AutoPanelType.FULL_LANDSCAPE) 1.0f else safeZoneRatio.coerceIn(0.60f, 0.80f)
     val cacheKey = song.id xor (effectivePanelType.ordinal.toLong() shl 32)
     val cachedBytes = artworkBytesCache[cacheKey]
     if (cachedBytes != null && cachedBytes.isNotEmpty()) {
@@ -2057,7 +2091,7 @@ fun getArtworkBytesForSong(
         if (downloadedFile != null) {
             val bytes = downloadedFile.readBytes()
             if (bytes.isNotEmpty()) {
-                val resultBytes = processAutoArtworkBytes(bytes, stretchArt, effectivePanelType)
+                val resultBytes = processAutoArtworkBytes(bytes, stretchArt, effectivePanelType, effectiveRatio)
                 if (resultBytes.isNotEmpty()) artworkBytesCache.put(cacheKey, resultBytes)
                 return resultBytes
             }
@@ -2072,7 +2106,7 @@ fun getArtworkBytesForSong(
                 context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             }
             if (bytes != null && bytes.isNotEmpty()) {
-                val resultBytes = processAutoArtworkBytes(bytes, stretchArt, effectivePanelType)
+                val resultBytes = processAutoArtworkBytes(bytes, stretchArt, effectivePanelType, effectiveRatio)
                 if (resultBytes.isNotEmpty()) artworkBytesCache.put(cacheKey, resultBytes)
                 return resultBytes
             }
@@ -2095,7 +2129,7 @@ fun getArtworkBytesForSong(
 
         if (targetFile != null) {
             val bytes = targetFile.readBytes()
-            val resultBytes = processAutoArtworkBytes(bytes, stretchArt, effectivePanelType)
+            val resultBytes = processAutoArtworkBytes(bytes, stretchArt, effectivePanelType, effectiveRatio)
             if (resultBytes.isNotEmpty()) artworkBytesCache.put(cacheKey, resultBytes)
             return resultBytes
         }
@@ -2105,7 +2139,7 @@ fun getArtworkBytesForSong(
             mmr.setDataSource(context, song.contentUri)
             val rawBytes = mmr.embeddedPicture
             if (rawBytes != null && rawBytes.isNotEmpty()) {
-                val resultBytes = processAutoArtworkBytes(rawBytes, stretchArt, effectivePanelType)
+                val resultBytes = processAutoArtworkBytes(rawBytes, stretchArt, effectivePanelType, effectiveRatio)
                 if (resultBytes.isNotEmpty()) artworkBytesCache.put(cacheKey, resultBytes)
                 resultBytes
             } else null
@@ -2120,9 +2154,10 @@ fun getArtworkBytesForSong(
 }
 
 fun getEffectiveAutoSafeZoneRatio(
-    settings: DisplaySettings,
+    settings: DisplaySettings = MusicPlaybackService.currentAutoDisplaySettings,
     extras: Bundle? = null,
-    connectionHints: Bundle? = null
+    connectionHints: Bundle? = null,
+    panelType: AutoPanelType? = null
 ): Float {
     if (!settings.autoAdaptiveScaling) {
         return settings.autoSafeZoneRatio
@@ -2138,11 +2173,18 @@ fun getEffectiveAutoSafeZoneRatio(
         else -> MusicPlaybackService.activeAutoDisplaySizeHintPx
     }
 
-    if (sizeHintPx > 0) {
-        return if (sizeHintPx <= 320) settings.autoSafeZoneRatio else 1.0f
+    if (sizeHintPx > 320) {
+        return 1.0f
+    } else if (sizeHintPx in 1..320) {
+        return settings.autoSafeZoneRatio.coerceIn(0.60f, 0.80f)
     }
 
-    return settings.autoSafeZoneRatio
+    val activeType = panelType ?: MusicPlaybackService.activeAutoPanelType
+    if (activeType == AutoPanelType.FULL_LANDSCAPE) {
+        return 1.0f
+    }
+
+    return settings.autoSafeZoneRatio.coerceIn(0.60f, 0.80f)
 }
 
 fun grantAutoUriPermissions(context: Context, uri: Uri?) {
@@ -2184,6 +2226,8 @@ fun songToMediaItem(
     hasMapsSuggestions: Boolean = false,
     panelType: AutoPanelType? = null
 ): MediaItem {
+    val effectiveContext = context ?: MusicPlaybackService.instance?.applicationContext
+
     val hasExplicitHints = surfaceContainer != null || configuration != null ||
         extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true ||
         extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true ||
@@ -2194,9 +2238,7 @@ fun songToMediaItem(
 
     val artUri = if (!showAlbumArt) {
         null
-    } else if (!includeArtworkData) {
-        song.artworkUri
-    } else if (context != null) {
+    } else if (effectiveContext != null) {
         val effectivePanelType = panelType
             ?: (if (hasExplicitHints) {
                 ArtCropFillHelper.determineAutoPanelType(
@@ -2218,12 +2260,19 @@ fun songToMediaItem(
                 safeZoneRatio = safeZoneRatio
             )
 
+        val effectiveRatio = getEffectiveAutoSafeZoneRatio(
+            settings = MusicPlaybackService.currentAutoDisplaySettings,
+            extras = extras,
+            connectionHints = connectionHints,
+            panelType = effectivePanelType
+        )
+
         val autoArtUri = AutoArtworkCache.getAutoArtwork(
-            context = context,
+            context = effectiveContext,
             song = song,
             panelType = effectivePanelType,
             paddingModeStr = paddingModeStr,
-            safeZoneRatio = safeZoneRatio
+            safeZoneRatio = effectiveRatio
         )
 
         val songUriStr = song.artworkUri?.toString() ?: ""
@@ -2234,17 +2283,17 @@ fun songToMediaItem(
         val downloadedFile = if (song.artworkUri == null || isDownloadedOrCustomRef) {
             if (song.artworkUri != null && song.artworkUri.scheme == "file" && song.artworkUri.path != null) {
                 val f = File(song.artworkUri.path!!)
-                if (f.exists()) f else AlbumArtDownloader.getDownloadedArtworkFile(context, song.artist, song.album)
+                if (f.exists()) f else AlbumArtDownloader.getDownloadedArtworkFile(effectiveContext, song.artist, song.album)
             } else {
-                AlbumArtDownloader.getDownloadedArtworkFile(context, song.artist, song.album)
+                AlbumArtDownloader.getDownloadedArtworkFile(effectiveContext, song.artist, song.album)
             }
         } else null
 
         fun toContentUriIfNeeded(file: File): Uri {
             return try {
                 androidx.core.content.FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
+                    effectiveContext,
+                    "${effectiveContext.packageName}.fileprovider",
                     file
                 )
             } catch (_: Exception) {
@@ -2264,7 +2313,7 @@ fun songToMediaItem(
                 }
             }
             else -> {
-                if (song.artworkUri != null && song.artworkUri.scheme == "content" && song.artworkUri.authority != "${context.packageName}.fileprovider") {
+                if (song.artworkUri != null && song.artworkUri.scheme == "content" && song.artworkUri.authority != "${effectiveContext.packageName}.fileprovider") {
                     null
                 } else {
                     song.artworkUri
@@ -2275,11 +2324,11 @@ fun songToMediaItem(
         song.artworkUri
     }
 
-    if (includeArtworkData && artUri != null && context != null) {
-        grantAutoUriPermissions(context, artUri)
+    if (artUri != null && effectiveContext != null) {
+        grantAutoUriPermissions(effectiveContext, artUri)
     }
 
-    val artBytes = if (includeArtworkData && showAlbumArt && context != null) {
+    val artBytes = if (includeArtworkData && showAlbumArt && effectiveContext != null) {
         val effectivePanelType = panelType
             ?: (if (hasExplicitHints) {
                 ArtCropFillHelper.determineAutoPanelType(
@@ -2300,7 +2349,14 @@ fun songToMediaItem(
                 hasMapsSuggestions = hasMapsSuggestions,
                 safeZoneRatio = safeZoneRatio
             )
-        getArtworkBytesForSong(context, song, stretchArt, effectivePanelType, safeZoneRatio)
+
+        val effectiveRatio = getEffectiveAutoSafeZoneRatio(
+            settings = MusicPlaybackService.currentAutoDisplaySettings,
+            extras = extras,
+            connectionHints = connectionHints,
+            panelType = effectivePanelType
+        )
+        getArtworkBytesForSong(effectiveContext, song, stretchArt, effectivePanelType, effectiveRatio)
     } else null
 
     val metadata = MediaMetadata.Builder()
@@ -2322,14 +2378,14 @@ fun songToMediaItem(
             }
             if (artBytes != null && artBytes.isNotEmpty()) {
                 setArtworkData(artBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-            } else if (includeArtworkData && artUri == null && showAlbumArt && context != null) {
+            } else if (includeArtworkData && artUri == null && showAlbumArt && effectiveContext != null) {
                 val md = java.security.MessageDigest.getInstance("MD5")
                 val digest = md.digest("${song.artist}-${song.album}".toByteArray())
                 val hashKey = digest.joinToString("") { "%02x".format(it) }
 
-                val cacheArtFile = File(context.cacheDir, "album_art/art_$hashKey.jpg")
-                val embeddedArtFile = File(context.cacheDir, "embedded_art/art_embedded_$hashKey.jpg")
-                val downloadedArtFile = File(context.filesDir, "downloaded_art/art_downloaded_$hashKey.jpg")
+                val cacheArtFile = File(effectiveContext.cacheDir, "album_art/art_$hashKey.jpg")
+                val embeddedArtFile = File(effectiveContext.cacheDir, "embedded_art/art_embedded_$hashKey.jpg")
+                val downloadedArtFile = File(effectiveContext.filesDir, "downloaded_art/art_downloaded_$hashKey.jpg")
                 val targetFile = when {
                     downloadedArtFile.exists() && downloadedArtFile.length() > 0L -> downloadedArtFile
                     embeddedArtFile.exists() && embeddedArtFile.length() > 0L -> embeddedArtFile
@@ -2339,15 +2395,15 @@ fun songToMediaItem(
                 if (targetFile != null) {
                     val targetUri = try {
                         androidx.core.content.FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
+                            effectiveContext,
+                            "${effectiveContext.packageName}.fileprovider",
                             targetFile
                         )
                     } catch (_: Exception) {
                         Uri.fromFile(targetFile)
                     }
                     setArtworkUri(targetUri)
-                    grantAutoUriPermissions(context, targetUri)
+                    grantAutoUriPermissions(effectiveContext, targetUri)
                 }
             }
         }
