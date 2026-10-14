@@ -2127,8 +2127,10 @@ fun PlayerPageContent(
                             StretchedEdgeBackground(
                                 song = pageSong,
                                 dockEdge = dockEdge,
-                                albumArtFade = displaySettings.albumArtFade,
-                                albumArtSaturation = displaySettings.albumArtSaturation,
+                                albumArtFade = if (isDocked) 1.0f else if (displaySettings.blendPretreatment) displaySettings.albumArtFade else 1.0f,
+                                albumArtSaturation = if (isDocked) 1.0f else if (displaySettings.blendPretreatment) displaySettings.albumArtSaturation else 1.0f,
+                                stretchBlendPoint = displaySettings.stretchBlendPoint,
+                                stretchBlendDistance = displaySettings.stretchBlendDistance,
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -2153,8 +2155,10 @@ fun PlayerPageContent(
                             StretchedEdgeBackground(
                                 song = pageSong,
                                 dockEdge = dockEdge,
-                                albumArtFade = displaySettings.albumArtFade,
-                                albumArtSaturation = displaySettings.albumArtSaturation,
+                                albumArtFade = if (isDocked) 1.0f else if (displaySettings.blendPretreatment) displaySettings.albumArtFade else 1.0f,
+                                albumArtSaturation = if (isDocked) 1.0f else if (displaySettings.blendPretreatment) displaySettings.albumArtSaturation else 1.0f,
+                                stretchBlendPoint = displaySettings.stretchBlendPoint,
+                                stretchBlendDistance = displaySettings.stretchBlendDistance,
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -2189,8 +2193,10 @@ fun PlayerPageContent(
                             StretchedEdgeBackground(
                                 song = pageSong,
                                 dockEdge = dockEdge,
-                                albumArtFade = displaySettings.albumArtFade,
-                                albumArtSaturation = displaySettings.albumArtSaturation,
+                                albumArtFade = if (isDocked) 1.0f else if (displaySettings.blendPretreatment) displaySettings.albumArtFade else 1.0f,
+                                albumArtSaturation = if (isDocked) 1.0f else if (displaySettings.blendPretreatment) displaySettings.albumArtSaturation else 1.0f,
+                                stretchBlendPoint = displaySettings.stretchBlendPoint,
+                                stretchBlendDistance = displaySettings.stretchBlendDistance,
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -2215,9 +2221,12 @@ fun PlayerPageContent(
                             StretchedEdgeBackground(
                                 song = pageSong,
                                 dockEdge = dockEdge,
-                                albumArtFade = displaySettings.albumArtFade,
-                                albumArtSaturation = displaySettings.albumArtSaturation,
+                                albumArtFade = if (isDocked) 1.0f else if (displaySettings.blendPretreatment) displaySettings.albumArtFade else 1.0f,
+                                albumArtSaturation = if (isDocked) 1.0f else if (displaySettings.blendPretreatment) displaySettings.albumArtSaturation else 1.0f,
+                                stretchBlendPoint = displaySettings.stretchBlendPoint,
+                                stretchBlendDistance = displaySettings.stretchBlendDistance,
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
+                                isPretreated = (!isDocked && displaySettings.blendPretreatment),
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2563,7 +2572,6 @@ fun PlayerAlbumArtBackground(
         val blendColorFilter = remember(blendSaturation) {
             if (blendSaturation < 0.999f) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(blendSaturation) }) else null
         }
-        val letterboxBgColor = MaterialTheme.colorScheme.background
 
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
             val density = LocalDensity.current
@@ -2583,14 +2591,22 @@ fun PlayerAlbumArtBackground(
                     imageAlignment = imageAlignment,
                     containerWidthPx = containerWidthPx,
                     containerHeightPx = containerHeightPx,
-                    artAlpha = blendAlpha,
-                    stretchBlendSpan = displaySettings.stretchBlendSpan,
+                    artAlpha = displaySettings.albumArtFade.coerceIn(0.0f, 1.0f),
+                    artSaturation = displaySettings.albumArtSaturation.coerceIn(0.0f, 1.0f),
+                    stretchBlendPoint = displaySettings.stretchBlendPoint,
+                    stretchBlendDistance = displaySettings.stretchBlendDistance,
                     stretchSampleWidth = displaySettings.stretchSampleWidth,
-                    artColorFilter = blendColorFilter
+                    isPretreated = displaySettings.blendPretreatment
                 )
             } else if (displaySettings.albumArtScale == ArtScaleOption.ASPECT_FIT) {
-                val bgAlpha = if (isDocked) 1.0f else displaySettings.albumArtFade.coerceIn(0.0f, 1.0f)
-                Box(modifier = Modifier.fillMaxSize().background(letterboxBgColor.copy(alpha = bgAlpha)))
+                FittedLetterboxBackground(
+                    imgBitmap = imgBitmap,
+                    imageAlignment = imageAlignment,
+                    containerWidthPx = containerWidthPx,
+                    containerHeightPx = containerHeightPx,
+                    artAlpha = blendAlpha,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             if (displaySettings.albumArtScale == ArtScaleOption.ASPECT_FIT && displaySettings.echoArtEnabled && containerWidthPx > 0f && containerHeightPx > 0f) {
@@ -2674,15 +2690,240 @@ fun PlayerAlbumArtBackground(
 }
 
 @Composable
+private fun FittedLetterboxBackground(
+    imgBitmap: ImageBitmap,
+    imageAlignment: Alignment,
+    containerWidthPx: Float,
+    containerHeightPx: Float,
+    artAlpha: Float,
+    modifier: Modifier = Modifier
+) {
+    val androidBmp = remember(imgBitmap) { imgBitmap.asAndroidBitmap() }
+    if (androidBmp.isRecycled || androidBmp.width <= 0 || androidBmp.height <= 0) return
+
+    val bmpWidth = androidBmp.width
+    val bmpHeight = androidBmp.height
+    val bmpAspect = bmpWidth.toFloat() / bmpHeight.toFloat()
+    val containerAspect = containerWidthPx / containerHeightPx
+
+    val density = LocalDensity.current
+
+    val leftColor = remember(androidBmp) { Color(ArtCropFillHelper.sampleEdgeColor(androidBmp, Edge.LEFT)) }
+    val rightColor = remember(androidBmp) { Color(ArtCropFillHelper.sampleEdgeColor(androidBmp, Edge.RIGHT)) }
+    val topColor = remember(androidBmp) { Color(ArtCropFillHelper.sampleEdgeColor(androidBmp, Edge.TOP)) }
+    val bottomColor = remember(androidBmp) { Color(ArtCropFillHelper.sampleEdgeColor(androidBmp, Edge.BOTTOM)) }
+
+    Box(modifier = modifier.fillMaxSize().alpha(artAlpha)) {
+        if (containerAspect > bmpAspect) {
+            val fittedWidthPx = containerHeightPx * bmpAspect
+            val extraWidthPx = containerWidthPx - fittedWidthPx
+
+            val leftMarginPx: Float
+            val rightMarginPx: Float
+
+            when (imageAlignment) {
+                Alignment.CenterStart -> {
+                    leftMarginPx = 0f
+                    rightMarginPx = extraWidthPx
+                }
+                Alignment.CenterEnd -> {
+                    leftMarginPx = extraWidthPx
+                    rightMarginPx = 0f
+                }
+                else -> {
+                    leftMarginPx = extraWidthPx / 2f
+                    rightMarginPx = extraWidthPx / 2f
+                }
+            }
+
+            if (leftMarginPx > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(with(density) { leftMarginPx.toDp() })
+                        .align(Alignment.CenterStart)
+                        .background(leftColor)
+                )
+            }
+
+            if (rightMarginPx > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(with(density) { rightMarginPx.toDp() })
+                        .align(Alignment.CenterEnd)
+                        .background(rightColor)
+                )
+            }
+        } else if (containerAspect < bmpAspect) {
+            val fittedHeightPx = containerWidthPx / bmpAspect
+            val extraHeightPx = containerHeightPx - fittedHeightPx
+
+            val topMarginPx: Float
+            val bottomMarginPx: Float
+
+            when (imageAlignment) {
+                Alignment.TopCenter -> {
+                    topMarginPx = 0f
+                    bottomMarginPx = extraHeightPx
+                }
+                Alignment.BottomCenter -> {
+                    topMarginPx = extraHeightPx
+                    bottomMarginPx = 0f
+                }
+                else -> {
+                    topMarginPx = extraHeightPx / 2f
+                    bottomMarginPx = extraHeightPx / 2f
+                }
+            }
+
+            if (topMarginPx > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(with(density) { topMarginPx.toDp() })
+                        .align(Alignment.TopCenter)
+                        .background(topColor)
+                )
+            }
+
+            if (bottomMarginPx > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(with(density) { bottomMarginPx.toDp() })
+                        .align(Alignment.BottomCenter)
+                        .background(bottomColor)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StretchSliceWithGradients(
+    bitmap: ImageBitmap,
+    isVerticalGradient: Boolean,
+    isSeamAtStart: Boolean,
+    targetFade: Float,
+    targetSat: Float,
+    stretchBlendPoint: Float,
+    stretchBlendDistance: Float,
+    isPretreated: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val d = stretchBlendDistance.coerceIn(0.001f, 0.50f)
+    val p = stretchBlendPoint.coerceIn(d, 1.0f)
+
+    val sStart = d
+    val sMid = (p - d).coerceAtLeast(sStart)
+    val sEnd = p
+
+    val targetSatColorFilter = remember(targetSat) {
+        if (targetSat < 0.999f) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(targetSat) }) else null
+    }
+
+    val alphaStops = if (isPretreated) {
+        if (isSeamAtStart) {
+            arrayOf(
+                0.0f to Color.Black.copy(alpha = targetFade),
+                sMid to Color.Black.copy(alpha = targetFade),
+                sEnd to Color.Black.copy(alpha = 0.0f),
+                1.0f to Color.Black.copy(alpha = 0.0f)
+            )
+        } else {
+            arrayOf(
+                0.0f to Color.Black.copy(alpha = 0.0f),
+                (1.0f - sEnd).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = 0.0f),
+                (1.0f - sMid).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = targetFade),
+                1.0f to Color.Black.copy(alpha = targetFade)
+            )
+        }
+    } else {
+        if (isSeamAtStart) {
+            arrayOf(
+                0.0f to Color.Black.copy(alpha = 1.0f),
+                sStart to Color.Black.copy(alpha = targetFade),
+                sMid to Color.Black.copy(alpha = targetFade),
+                sEnd to Color.Black.copy(alpha = 0.0f),
+                1.0f to Color.Black.copy(alpha = 0.0f)
+            )
+        } else {
+            arrayOf(
+                0.0f to Color.Black.copy(alpha = 0.0f),
+                (1.0f - sEnd).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = 0.0f),
+                (1.0f - sMid).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = targetFade),
+                (1.0f - sStart).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = targetFade),
+                1.0f to Color.Black.copy(alpha = 1.0f)
+            )
+        }
+    }
+
+    val showSatOverlay = (!isPretreated && targetSat < 0.999f)
+
+    val satOverlayStops = if (isSeamAtStart) {
+        arrayOf(
+            0.0f to Color.Black.copy(alpha = 1.0f),
+            sStart to Color.Black.copy(alpha = 0.0f),
+            1.0f to Color.Black.copy(alpha = 0.0f)
+        )
+    } else {
+        arrayOf(
+            0.0f to Color.Black.copy(alpha = 0.0f),
+            (1.0f - sStart).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = 0.0f),
+            1.0f to Color.Black.copy(alpha = 1.0f)
+        )
+    }
+
+    val alphaBrush = if (isVerticalGradient) Brush.verticalGradient(colorStops = alphaStops) else Brush.horizontalGradient(colorStops = alphaStops)
+    val satOverlayBrush = if (isVerticalGradient) Brush.verticalGradient(colorStops = satOverlayStops) else Brush.horizontalGradient(colorStops = satOverlayStops)
+
+    Box(
+        modifier = modifier
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                drawRect(brush = alphaBrush, blendMode = BlendMode.DstIn)
+            }
+    ) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            colorFilter = targetSatColorFilter,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (showSatOverlay) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                colorFilter = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(brush = satOverlayBrush, blendMode = BlendMode.DstIn)
+                    }
+            )
+        }
+    }
+}
+
+@Composable
 private fun StretchedFittedArtBackground(
     imgBitmap: ImageBitmap,
     imageAlignment: Alignment,
     containerWidthPx: Float,
     containerHeightPx: Float,
     artAlpha: Float,
-    stretchBlendSpan: Float = 0.50f,
+    artSaturation: Float = 1.0f,
+    stretchBlendPoint: Float = 0.90f,
+    stretchBlendDistance: Float = 0.10f,
     stretchSampleWidth: Int = 2,
-    artColorFilter: ColorFilter? = null
+    isPretreated: Boolean = true
 ) {
     val androidBmp = remember(imgBitmap) { imgBitmap.asAndroidBitmap() }
     if (androidBmp.isRecycled) return
@@ -2716,9 +2957,8 @@ private fun StretchedFittedArtBackground(
     }
 
     val density = LocalDensity.current
-    val span = stretchBlendSpan.coerceIn(0.10f, 1.0f)
 
-    Box(modifier = Modifier.fillMaxSize().alpha(artAlpha)) {
+    Box(modifier = Modifier.fillMaxSize()) {
         if (containerAspect > bmpAspect) {
             val fittedWidthPx = containerHeightPx * bmpAspect
             val extraWidthPx = containerWidthPx - fittedWidthPx
@@ -2742,75 +2982,37 @@ private fun StretchedFittedArtBackground(
             }
 
             if (leftMarginPx > 0f && leftEdgeBmp != null) {
-                Box(
+                StretchSliceWithGradients(
+                    bitmap = leftEdgeBmp,
+                    isVerticalGradient = false,
+                    isSeamAtStart = false,
+                    targetFade = artAlpha,
+                    targetSat = artSaturation,
+                    stretchBlendPoint = stretchBlendPoint,
+                    stretchBlendDistance = stretchBlendDistance,
+                    isPretreated = isPretreated,
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(with(density) { leftMarginPx.toDp() })
                         .align(Alignment.CenterStart)
-                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                        .drawWithContent {
-                            val stop1 = (1.0f - span).coerceIn(0.0f, 0.85f)
-                            val stop2 = stop1 + span * 0.25f
-                            val stop3 = stop1 + span * 0.50f
-                            val stop4 = stop1 + span * 0.75f
-                            val brush = Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 0.0f),
-                                    stop1 to Color.Black.copy(alpha = 0.0f),
-                                    stop2 to Color.Black.copy(alpha = 0.25f),
-                                    stop3 to Color.Black.copy(alpha = 0.60f),
-                                    stop4 to Color.Black.copy(alpha = 0.88f),
-                                    1.0f to Color.Black.copy(alpha = 1.0f)
-                                )
-                            )
-                            drawContent()
-                            drawRect(brush = brush, blendMode = BlendMode.DstIn)
-                        }
-                ) {
-                    Image(
-                        bitmap = leftEdgeBmp,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        colorFilter = artColorFilter,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                )
             }
 
             if (rightMarginPx > 0f && rightEdgeBmp != null) {
-                Box(
+                StretchSliceWithGradients(
+                    bitmap = rightEdgeBmp,
+                    isVerticalGradient = false,
+                    isSeamAtStart = true,
+                    targetFade = artAlpha,
+                    targetSat = artSaturation,
+                    stretchBlendPoint = stretchBlendPoint,
+                    stretchBlendDistance = stretchBlendDistance,
+                    isPretreated = isPretreated,
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(with(density) { rightMarginPx.toDp() })
                         .align(Alignment.CenterEnd)
-                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                        .drawWithContent {
-                            val stop5 = span.coerceIn(0.15f, 1.0f)
-                            val stop4 = stop5 * 0.75f
-                            val stop3 = stop5 * 0.50f
-                            val stop2 = stop5 * 0.25f
-                            val brush = Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 1.0f),
-                                    stop2 to Color.Black.copy(alpha = 0.88f),
-                                    stop3 to Color.Black.copy(alpha = 0.60f),
-                                    stop4 to Color.Black.copy(alpha = 0.25f),
-                                    stop5 to Color.Black.copy(alpha = 0.0f),
-                                    1.0f to Color.Black.copy(alpha = 0.0f)
-                                )
-                            )
-                            drawContent()
-                            drawRect(brush = brush, blendMode = BlendMode.DstIn)
-                        }
-                ) {
-                    Image(
-                        bitmap = rightEdgeBmp,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        colorFilter = artColorFilter,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                )
             }
         } else if (containerAspect < bmpAspect) {
             val fittedHeightPx = containerWidthPx / bmpAspect
@@ -2835,75 +3037,37 @@ private fun StretchedFittedArtBackground(
             }
 
             if (topMarginPx > 0f && topEdgeBmp != null) {
-                Box(
+                StretchSliceWithGradients(
+                    bitmap = topEdgeBmp,
+                    isVerticalGradient = true,
+                    isSeamAtStart = false,
+                    targetFade = artAlpha,
+                    targetSat = artSaturation,
+                    stretchBlendPoint = stretchBlendPoint,
+                    stretchBlendDistance = stretchBlendDistance,
+                    isPretreated = isPretreated,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(with(density) { topMarginPx.toDp() })
                         .align(Alignment.TopCenter)
-                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                        .drawWithContent {
-                            val stop1 = (1.0f - span).coerceIn(0.0f, 0.85f)
-                            val stop2 = stop1 + span * 0.25f
-                            val stop3 = stop1 + span * 0.50f
-                            val stop4 = stop1 + span * 0.75f
-                            val brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 0.0f),
-                                    stop1 to Color.Black.copy(alpha = 0.0f),
-                                    stop2 to Color.Black.copy(alpha = 0.25f),
-                                    stop3 to Color.Black.copy(alpha = 0.60f),
-                                    stop4 to Color.Black.copy(alpha = 0.88f),
-                                    1.0f to Color.Black.copy(alpha = 1.0f)
-                                )
-                            )
-                            drawContent()
-                            drawRect(brush = brush, blendMode = BlendMode.DstIn)
-                        }
-                ) {
-                    Image(
-                        bitmap = topEdgeBmp,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        colorFilter = artColorFilter,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                )
             }
 
             if (bottomMarginPx > 0f && bottomEdgeBmp != null) {
-                Box(
+                StretchSliceWithGradients(
+                    bitmap = bottomEdgeBmp,
+                    isVerticalGradient = true,
+                    isSeamAtStart = true,
+                    targetFade = artAlpha,
+                    targetSat = artSaturation,
+                    stretchBlendPoint = stretchBlendPoint,
+                    stretchBlendDistance = stretchBlendDistance,
+                    isPretreated = isPretreated,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(with(density) { bottomMarginPx.toDp() })
                         .align(Alignment.BottomCenter)
-                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                        .drawWithContent {
-                            val stop5 = span.coerceIn(0.15f, 1.0f)
-                            val stop4 = stop5 * 0.75f
-                            val stop3 = stop5 * 0.50f
-                            val stop2 = stop5 * 0.25f
-                            val brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 1.0f),
-                                    stop2 to Color.Black.copy(alpha = 0.88f),
-                                    stop3 to Color.Black.copy(alpha = 0.60f),
-                                    stop4 to Color.Black.copy(alpha = 0.25f),
-                                    stop5 to Color.Black.copy(alpha = 0.0f),
-                                    1.0f to Color.Black.copy(alpha = 0.0f)
-                                )
-                            )
-                            drawContent()
-                            drawRect(brush = brush, blendMode = BlendMode.DstIn)
-                        }
-                ) {
-                    Image(
-                        bitmap = bottomEdgeBmp,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        colorFilter = artColorFilter,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                )
             }
         }
     }
@@ -4343,11 +4507,13 @@ private fun StretchedEdgeBackground(
     dockEdge: DockAdjacentEdge,
     albumArtFade: Float,
     albumArtSaturation: Float = 1.0f,
+    stretchBlendPoint: Float = 0.90f,
+    stretchBlendDistance: Float = 0.10f,
     stretchSampleWidth: Int = 2,
+    isPretreated: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current.density
     var bitmap by remember(song?.id, song?.artworkUri) {
         mutableStateOf<android.graphics.Bitmap?>(
             song?.id?.let { AlbumArtCache.instance.get(it)?.asAndroidBitmap() }
@@ -4407,54 +4573,19 @@ private fun StretchedEdgeBackground(
 
     val targetFade = albumArtFade.coerceIn(0.0f, 1.0f)
     val targetSat = albumArtSaturation.coerceIn(0.0f, 1.0f)
-    val artColorFilter = remember(targetSat) {
-        if (targetSat < 0.999f) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(targetSat) }) else null
-    }
 
-    Box(
+    val isVerticalGradient = (dockEdge == DockAdjacentEdge.TOP || dockEdge == DockAdjacentEdge.BOTTOM)
+    val isSeamAtStart = (dockEdge == DockAdjacentEdge.LEFT || dockEdge == DockAdjacentEdge.TOP)
+
+    StretchSliceWithGradients(
+        bitmap = edgeBitmap,
+        isVerticalGradient = isVerticalGradient,
+        isSeamAtStart = isSeamAtStart,
+        targetFade = targetFade,
+        targetSat = targetSat,
+        stretchBlendPoint = stretchBlendPoint,
+        stretchBlendDistance = stretchBlendDistance,
+        isPretreated = isPretreated,
         modifier = modifier
-            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-            .drawWithContent {
-                val containerLength = if (dockEdge == DockAdjacentEdge.LEFT || dockEdge == DockAdjacentEdge.RIGHT) size.width else size.height
-                val quarterInchPx = 40f * density
-                val quarterFraction = if (containerLength > 0f) (quarterInchPx / containerLength).coerceIn(0.02f, 0.40f) else 0.20f
-                val stop1 = quarterFraction
-                val stop2 = (1.0f - quarterFraction).coerceAtLeast(stop1)
-
-                val colorStops = when (dockEdge) {
-                    DockAdjacentEdge.LEFT, DockAdjacentEdge.TOP -> arrayOf(
-                        0.0f to Color.Black.copy(alpha = 1.0f),
-                        stop1 to Color.Black.copy(alpha = targetFade),
-                        stop2 to Color.Black.copy(alpha = targetFade),
-                        1.0f to Color.Black.copy(alpha = 0.0f)
-                    )
-                    DockAdjacentEdge.RIGHT, DockAdjacentEdge.BOTTOM -> arrayOf(
-                        0.0f to Color.Black.copy(alpha = 0.0f),
-                        stop1 to Color.Black.copy(alpha = targetFade),
-                        stop2 to Color.Black.copy(alpha = targetFade),
-                        1.0f to Color.Black.copy(alpha = 1.0f)
-                    )
-                }
-
-                val gradientBrush = if (dockEdge == DockAdjacentEdge.LEFT || dockEdge == DockAdjacentEdge.RIGHT) {
-                    androidx.compose.ui.graphics.Brush.horizontalGradient(colorStops = colorStops)
-                } else {
-                    androidx.compose.ui.graphics.Brush.verticalGradient(colorStops = colorStops)
-                }
-
-                drawContent()
-                drawRect(
-                    brush = gradientBrush,
-                    blendMode = BlendMode.DstIn
-                )
-            }
-    ) {
-        Image(
-            bitmap = edgeBitmap,
-            contentDescription = null,
-            contentScale = ContentScale.FillBounds,
-            colorFilter = artColorFilter,
-            modifier = Modifier.fillMaxSize()
-        )
-    }
+    )
 }

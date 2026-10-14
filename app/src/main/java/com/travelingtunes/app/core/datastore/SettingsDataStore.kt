@@ -106,6 +106,8 @@ class SettingsDataStore(private val context: Context) {
         val KEY_ECHO_ART_COUNT = intPreferencesKey("echoArtCount")
         val KEY_ECHO_FADE_SPREAD = floatPreferencesKey("echoFadeSpread")
         val KEY_ECHO_BASE_ALPHA = floatPreferencesKey("echoBaseAlpha")
+        val KEY_STRETCH_BLEND_POINT = floatPreferencesKey("stretchBlendPoint")
+        val KEY_STRETCH_BLEND_DISTANCE = floatPreferencesKey("stretchBlendDistance")
         val KEY_STRETCH_BLEND_SPAN = floatPreferencesKey("stretchBlendSpan")
         val KEY_STRETCH_SAMPLE_WIDTH = intPreferencesKey("stretchSampleWidth")
         val KEY_BLEND_PRETREATMENT = booleanPreferencesKey("blendPretreatment")
@@ -405,7 +407,8 @@ class SettingsDataStore(private val context: Context) {
             echoArtCount = getInt(KEY_ECHO_ART_COUNT, "DISPLAY_echoArtCount", 1).coerceIn(1, 5),
             echoFadeSpread = getFloat(KEY_ECHO_FADE_SPREAD, "DISPLAY_echoFadeSpread", 0.45f).coerceIn(0.10f, 1.0f),
             echoBaseAlpha = getFloat(KEY_ECHO_BASE_ALPHA, "DISPLAY_echoBaseAlpha", 0.70f).coerceIn(0.10f, 1.0f),
-            stretchBlendSpan = getFloat(KEY_STRETCH_BLEND_SPAN, "DISPLAY_stretchBlendSpan", 0.50f).coerceIn(0.10f, 1.0f),
+            stretchBlendPoint = getFloat(KEY_STRETCH_BLEND_POINT, "DISPLAY_stretchBlendPoint", getFloat(KEY_STRETCH_BLEND_SPAN, "DISPLAY_stretchBlendSpan", 0.90f)).coerceIn(0.10f, 1.0f),
+            stretchBlendDistance = getFloat(KEY_STRETCH_BLEND_DISTANCE, "DISPLAY_stretchBlendDistance", 0.10f).coerceIn(0.0f, 0.50f),
             stretchSampleWidth = getInt(KEY_STRETCH_SAMPLE_WIDTH, "DISPLAY_stretchSampleWidth", 2).coerceIn(1, 10),
             blendPretreatment = getBool(KEY_BLEND_PRETREATMENT, "DISPLAY_blendPretreatment", true),
             matchArtColorPriority = matchArtColorPriority,
@@ -1514,8 +1517,12 @@ class SettingsDataStore(private val context: Context) {
                         updatedMap["echoFadeSpread"] = update.echoFadeSpread.toString()
                         updatedMap["DISPLAY_echoBaseAlpha"] = update.echoBaseAlpha.toString()
                         updatedMap["echoBaseAlpha"] = update.echoBaseAlpha.toString()
-                        updatedMap["DISPLAY_stretchBlendSpan"] = update.stretchBlendSpan.toString()
-                        updatedMap["stretchBlendSpan"] = update.stretchBlendSpan.toString()
+                        updatedMap["DISPLAY_stretchBlendPoint"] = update.stretchBlendPoint.toString()
+                        updatedMap["stretchBlendPoint"] = update.stretchBlendPoint.toString()
+                        updatedMap["DISPLAY_stretchBlendDistance"] = update.stretchBlendDistance.toString()
+                        updatedMap["stretchBlendDistance"] = update.stretchBlendDistance.toString()
+                        updatedMap["DISPLAY_stretchBlendSpan"] = update.stretchBlendPoint.toString()
+                        updatedMap["stretchBlendSpan"] = update.stretchBlendPoint.toString()
                         updatedMap["DISPLAY_stretchSampleWidth"] = update.stretchSampleWidth.toString()
                         updatedMap["stretchSampleWidth"] = update.stretchSampleWidth.toString()
                         updatedMap["DISPLAY_blendPretreatment"] = update.blendPretreatment.toString()
@@ -1633,7 +1640,9 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_ECHO_ART_COUNT] = update.echoArtCount.coerceIn(1, 5)
             prefs[KEY_ECHO_FADE_SPREAD] = update.echoFadeSpread.coerceIn(0.10f, 1.0f)
             prefs[KEY_ECHO_BASE_ALPHA] = update.echoBaseAlpha.coerceIn(0.10f, 1.0f)
-            prefs[KEY_STRETCH_BLEND_SPAN] = update.stretchBlendSpan.coerceIn(0.10f, 1.0f)
+            prefs[KEY_STRETCH_BLEND_POINT] = update.stretchBlendPoint.coerceIn(0.10f, 1.0f)
+            prefs[KEY_STRETCH_BLEND_DISTANCE] = update.stretchBlendDistance.coerceIn(0.0f, 0.50f)
+            prefs[KEY_STRETCH_BLEND_SPAN] = update.stretchBlendPoint.coerceIn(0.10f, 1.0f)
             prefs[KEY_STRETCH_SAMPLE_WIDTH] = update.stretchSampleWidth.coerceIn(1, 10)
             prefs[KEY_BLEND_PRETREATMENT] = update.blendPretreatment
             prefs[KEY_MATCH_ART_COLOR_PRIORITY] = update.matchArtColorPriority.ordinal
@@ -1878,7 +1887,8 @@ class SettingsDataStore(private val context: Context) {
                     echoArtCount = dJson.optInt("echoArtCount", currentDisplay.echoArtCount).coerceIn(1, 5),
                     echoFadeSpread = dJson.optDouble("echoFadeSpread", currentDisplay.echoFadeSpread.toDouble()).toFloat().coerceIn(0.10f, 1.0f),
                     echoBaseAlpha = dJson.optDouble("echoBaseAlpha", currentDisplay.echoBaseAlpha.toDouble()).toFloat().coerceIn(0.10f, 1.0f),
-                    stretchBlendSpan = dJson.optDouble("stretchBlendSpan", currentDisplay.stretchBlendSpan.toDouble()).toFloat().coerceIn(0.10f, 1.0f),
+                    stretchBlendPoint = dJson.optDouble("stretchBlendPoint", dJson.optDouble("stretchBlendSpan", currentDisplay.stretchBlendPoint.toDouble())).toFloat().coerceIn(0.10f, 1.0f),
+                    stretchBlendDistance = dJson.optDouble("stretchBlendDistance", currentDisplay.stretchBlendDistance.toDouble()).toFloat().coerceIn(0.0f, 0.50f),
                     stretchSampleWidth = dJson.optInt("stretchSampleWidth", currentDisplay.stretchSampleWidth).coerceIn(1, 10),
                     blendPretreatment = dJson.optBoolean("blendPretreatment", currentDisplay.blendPretreatment),
                     matchArtColorPriority = runCatching { ArtColorPriority.valueOf(dJson.getString("matchArtColorPriority")) }.getOrDefault(currentDisplay.matchArtColorPriority),

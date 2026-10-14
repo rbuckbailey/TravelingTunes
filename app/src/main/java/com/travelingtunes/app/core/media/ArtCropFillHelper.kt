@@ -67,6 +67,32 @@ object ArtCropFillHelper {
         return width != height
     }
 
+    fun sampleEdgeColor(
+        original: Bitmap,
+        edge: Edge,
+        insetPx: Int = 3
+    ): Int {
+        if (original.isRecycled || original.width <= 0 || original.height <= 0) {
+            return Color.BLACK
+        }
+        val origW = original.width
+        val origH = original.height
+        val safeInset = insetPx.coerceIn(0, Math.min(origW - 1, origH - 1) / 2)
+
+        val (x, y) = when (edge) {
+            Edge.LEFT -> safeInset to origH / 2
+            Edge.RIGHT -> (origW - 1 - safeInset) to origH / 2
+            Edge.TOP -> origW / 2 to safeInset
+            Edge.BOTTOM -> origW / 2 to (origH - 1 - safeInset)
+        }
+
+        return try {
+            original.getPixel(x, y)
+        } catch (_: Exception) {
+            Color.BLACK
+        }
+    }
+
     /**
      * Extracts a 1-pixel wide/tall slice from the specified edge of [original] by averaging
      * colors inward across a narrow strip (perpendicular to the edge), bypassing extreme outer

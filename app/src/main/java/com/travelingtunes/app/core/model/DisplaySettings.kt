@@ -118,7 +118,8 @@ data class DisplaySettings(
     val echoArtCount: Int = 1,
     val echoFadeSpread: Float = 0.45f,
     val echoBaseAlpha: Float = 0.70f,
-    val stretchBlendSpan: Float = 0.50f,
+    val stretchBlendPoint: Float = 0.90f,
+    val stretchBlendDistance: Float = 0.10f,
     val stretchSampleWidth: Int = 2,
     val blendPretreatment: Boolean = true,
     val matchArtColorPriority: ArtColorPriority = ArtColorPriority.CENTER,
@@ -192,4 +193,6 @@ data class DisplaySettings(
     val autoSafeZoneRatio: Float = 0.80f,
     val autoArtPaddingMode: String = "FILL",
     val autoAdaptiveScaling: Boolean = true
-)
+) {
+    val stretchBlendSpan: Float get() = stretchBlendPoint
+}

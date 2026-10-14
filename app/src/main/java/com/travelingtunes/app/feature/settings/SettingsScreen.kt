@@ -2601,23 +2601,26 @@ private fun ArtSettingsContent(
         }
 
         if (displaySettings.showAlbumArt) {
-            Text("Album Art Opacity (Behind Titles): ${(displaySettings.albumArtFade * 100).toInt()}%", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+            var localFade by remember(displaySettings.albumArtFade) { mutableFloatStateOf(displaySettings.albumArtFade) }
+            Text("Album Art Opacity (Behind Titles): ${(localFade * 100).toInt()}%", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
             Slider(
-                value = displaySettings.albumArtFade,
-                onValueChange = { fade ->
-                    onUpdateDisplaySettings(displaySettings.copy(albumArtFade = fade))
+                value = localFade,
+                onValueChange = { fade -> localFade = fade },
+                onValueChangeFinished = {
+                    onUpdateDisplaySettings(displaySettings.copy(albumArtFade = localFade))
                 },
                 valueRange = 0.1f..1.0f
             )
 
             Spacer(modifier = Modifier.height(4.dp))
 
+            var localSat by remember(displaySettings.albumArtSaturation) { mutableFloatStateOf(displaySettings.albumArtSaturation) }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Album Art Saturation (Behind Titles): ${(displaySettings.albumArtSaturation * 100).toInt()}%", fontWeight = FontWeight.Bold)
+                    Text("Album Art Saturation (Behind Titles): ${(localSat * 100).toInt()}%", fontWeight = FontWeight.Bold)
                     Text("Adjust color saturation or desaturate (grayscale) artwork rendered behind titles", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (displaySettings.albumArtSaturation < 0.999f) {
@@ -2639,9 +2642,10 @@ private fun ArtSettingsContent(
                 }
             }
             Slider(
-                value = displaySettings.albumArtSaturation,
-                onValueChange = { sat ->
-                    onUpdateDisplaySettings(displaySettings.copy(albumArtSaturation = sat))
+                value = localSat,
+                onValueChange = { sat -> localSat = sat },
+                onValueChangeFinished = {
+                    onUpdateDisplaySettings(displaySettings.copy(albumArtSaturation = localSat))
                 },
                 valueRange = 0.0f..1.0f
             )
@@ -2785,32 +2789,40 @@ private fun ArtSettingsContent(
             }
 
             if (isAdvancedArtExpanded) {
+                var localEchoSpread by remember(displaySettings.echoFadeSpread) { mutableFloatStateOf(displaySettings.echoFadeSpread) }
+                var localEchoBase by remember(displaySettings.echoBaseAlpha) { mutableFloatStateOf(displaySettings.echoBaseAlpha) }
+                var localBlendPoint by remember(displaySettings.stretchBlendPoint) { mutableFloatStateOf(displaySettings.stretchBlendPoint) }
+                var localBlendDistance by remember(displaySettings.stretchBlendDistance) { mutableFloatStateOf(displaySettings.stretchBlendDistance) }
+                var localSampleWidth by remember(displaySettings.stretchSampleWidth) { mutableFloatStateOf(displaySettings.stretchSampleWidth.toFloat()) }
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 12.dp, top = 4.dp, bottom = 8.dp)
                 ) {
                     Text(
-                        text = "Echo Feather Spread: ${(displaySettings.echoFadeSpread * 100).toInt()}%",
+                        text = "Echo Feather Spread: ${(localEchoSpread * 100).toInt()}%",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Slider(
-                            value = displaySettings.echoFadeSpread,
-                            onValueChange = { value ->
-                                onUpdateDisplaySettings(displaySettings.copy(echoFadeSpread = value))
+                            value = localEchoSpread,
+                            onValueChange = { value -> localEchoSpread = value },
+                            onValueChangeFinished = {
+                                onUpdateDisplaySettings(displaySettings.copy(echoFadeSpread = localEchoSpread))
                             },
                             valueRange = 0.10f..1.00f,
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         OutlinedTextField(
-                            value = "${(displaySettings.echoFadeSpread * 100).toInt()}",
+                            value = "${(localEchoSpread * 100).toInt()}",
                             onValueChange = { str ->
                                 val num = str.toIntOrNull()
                                 if (num != null) {
                                     val clamped = (num / 100f).coerceIn(0.10f, 1.00f)
+                                    localEchoSpread = clamped
                                     onUpdateDisplaySettings(displaySettings.copy(echoFadeSpread = clamped))
                                 }
                             },
@@ -2823,26 +2835,28 @@ private fun ArtSettingsContent(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Echo Base Opacity: ${(displaySettings.echoBaseAlpha * 100).toInt()}%",
+                        text = "Echo Base Opacity: ${(localEchoBase * 100).toInt()}%",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Slider(
-                            value = displaySettings.echoBaseAlpha,
-                            onValueChange = { value ->
-                                onUpdateDisplaySettings(displaySettings.copy(echoBaseAlpha = value))
+                            value = localEchoBase,
+                            onValueChange = { value -> localEchoBase = value },
+                            onValueChangeFinished = {
+                                onUpdateDisplaySettings(displaySettings.copy(echoBaseAlpha = localEchoBase))
                             },
                             valueRange = 0.10f..1.00f,
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         OutlinedTextField(
-                            value = "${(displaySettings.echoBaseAlpha * 100).toInt()}",
+                            value = "${(localEchoBase * 100).toInt()}",
                             onValueChange = { str ->
                                 val num = str.toIntOrNull()
                                 if (num != null) {
                                     val clamped = (num / 100f).coerceIn(0.10f, 1.00f)
+                                    localEchoBase = clamped
                                     onUpdateDisplaySettings(displaySettings.copy(echoBaseAlpha = clamped))
                                 }
                             },
@@ -2855,27 +2869,29 @@ private fun ArtSettingsContent(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Stretch Blend Distance: ${(displaySettings.stretchBlendSpan * 100).toInt()}%",
+                        text = "Stretch Blend Point: ${(localBlendPoint * 100).toInt()}%",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Slider(
-                            value = displaySettings.stretchBlendSpan,
-                            onValueChange = { value ->
-                                onUpdateDisplaySettings(displaySettings.copy(stretchBlendSpan = value))
+                            value = localBlendPoint,
+                            onValueChange = { value -> localBlendPoint = value },
+                            onValueChangeFinished = {
+                                onUpdateDisplaySettings(displaySettings.copy(stretchBlendPoint = localBlendPoint))
                             },
                             valueRange = 0.10f..1.00f,
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         OutlinedTextField(
-                            value = "${(displaySettings.stretchBlendSpan * 100).toInt()}",
+                            value = "${(localBlendPoint * 100).toInt()}",
                             onValueChange = { str ->
                                 val num = str.toIntOrNull()
                                 if (num != null) {
                                     val clamped = (num / 100f).coerceIn(0.10f, 1.00f)
-                                    onUpdateDisplaySettings(displaySettings.copy(stretchBlendSpan = clamped))
+                                    localBlendPoint = clamped
+                                    onUpdateDisplaySettings(displaySettings.copy(stretchBlendPoint = clamped))
                                 }
                             },
                             label = { Text("%", fontSize = 10.sp) },
@@ -2887,15 +2903,50 @@ private fun ArtSettingsContent(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Stretch Sample Width: ${displaySettings.stretchSampleWidth} px",
+                        text = "Stretch Blend Distance: ${(localBlendDistance * 100).toInt()}%",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Slider(
-                            value = displaySettings.stretchSampleWidth.toFloat(),
-                            onValueChange = { value ->
-                                onUpdateDisplaySettings(displaySettings.copy(stretchSampleWidth = value.toInt()))
+                            value = localBlendDistance,
+                            onValueChange = { value -> localBlendDistance = value },
+                            onValueChangeFinished = {
+                                onUpdateDisplaySettings(displaySettings.copy(stretchBlendDistance = localBlendDistance))
+                            },
+                            valueRange = 0.00f..0.50f,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedTextField(
+                            value = "${(localBlendDistance * 100).toInt()}",
+                            onValueChange = { str ->
+                                val num = str.toIntOrNull()
+                                if (num != null) {
+                                    val clamped = (num / 100f).coerceIn(0.00f, 0.50f)
+                                    localBlendDistance = clamped
+                                    onUpdateDisplaySettings(displaySettings.copy(stretchBlendDistance = clamped))
+                                }
+                            },
+                            label = { Text("%", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier.width(64.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
+                        text = "Stretch Sample Width: ${localSampleWidth.toInt()} px",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Slider(
+                            value = localSampleWidth,
+                            onValueChange = { value -> localSampleWidth = value },
+                            onValueChangeFinished = {
+                                onUpdateDisplaySettings(displaySettings.copy(stretchSampleWidth = localSampleWidth.toInt()))
                             },
                             valueRange = 1f..10f,
                             steps = 8,
@@ -2903,11 +2954,12 @@ private fun ArtSettingsContent(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         OutlinedTextField(
-                            value = "${displaySettings.stretchSampleWidth}",
+                            value = "${localSampleWidth.toInt()}",
                             onValueChange = { str ->
                                 val num = str.toIntOrNull()
                                 if (num != null) {
                                     val clamped = num.coerceIn(1, 10)
+                                    localSampleWidth = clamped.toFloat()
                                     onUpdateDisplaySettings(displaySettings.copy(stretchSampleWidth = clamped))
                                 }
                             },
@@ -4063,10 +4115,12 @@ private fun AndroidAutoSettingsContent(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        var localAutoSafeZoneRatio by remember(displaySettings.autoSafeZoneRatio) { mutableFloatStateOf(displaySettings.autoSafeZoneRatio) }
                         Slider(
-                            value = displaySettings.autoSafeZoneRatio,
-                            onValueChange = { newValue ->
-                                onUpdateDisplaySettings(displaySettings.copy(autoSafeZoneRatio = newValue))
+                            value = localAutoSafeZoneRatio,
+                            onValueChange = { newValue -> localAutoSafeZoneRatio = newValue },
+                            onValueChangeFinished = {
+                                onUpdateDisplaySettings(displaySettings.copy(autoSafeZoneRatio = localAutoSafeZoneRatio))
                             },
                             valueRange = 0.20f..1.00f,
                             steps = 79
