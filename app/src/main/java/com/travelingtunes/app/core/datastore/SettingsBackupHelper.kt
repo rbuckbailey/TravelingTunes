@@ -57,6 +57,7 @@ object SettingsBackupHelper {
         sb.append("    \"stretchBlendPoint\": ${display.stretchBlendPoint},\n")
         sb.append("    \"stretchBlendDistance\": ${display.stretchBlendDistance},\n")
         sb.append("    \"stretchSampleWidth\": ${display.stretchSampleWidth},\n")
+        sb.append("    \"stretchFadeEdge\": ${display.stretchFadeEdge},\n")
         sb.append("    \"blendPretreatment\": ${display.blendPretreatment},\n")
         sb.append("    \"matchArtColorPriority\": \"${display.matchArtColorPriority.name}\",\n")
         sb.append("    \"adaptiveDockedArt\": ${display.adaptiveDockedArt},\n")

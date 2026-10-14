@@ -121,6 +121,7 @@ data class DisplaySettings(
     val stretchBlendPoint: Float = 0.90f,
     val stretchBlendDistance: Float = 0.10f,
     val stretchSampleWidth: Int = 2,
+    val stretchFadeEdge: Boolean = false,
     val blendPretreatment: Boolean = true,
     val matchArtColorPriority: ArtColorPriority = ArtColorPriority.CENTER,
     val adaptiveDockedArt: Boolean = false,

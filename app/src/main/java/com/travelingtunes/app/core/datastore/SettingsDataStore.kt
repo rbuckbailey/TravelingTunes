@@ -110,6 +110,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_STRETCH_BLEND_DISTANCE = floatPreferencesKey("stretchBlendDistance")
         val KEY_STRETCH_BLEND_SPAN = floatPreferencesKey("stretchBlendSpan")
         val KEY_STRETCH_SAMPLE_WIDTH = intPreferencesKey("stretchSampleWidth")
+        val KEY_STRETCH_FADE_EDGE = booleanPreferencesKey("stretchFadeEdge")
         val KEY_BLEND_PRETREATMENT = booleanPreferencesKey("blendPretreatment")
         val KEY_MATCH_ART_COLOR_PRIORITY = intPreferencesKey("matchArtColorPriority")
         val KEY_ADAPTIVE_DOCKED_ART = booleanPreferencesKey("adaptiveDockedArt")
@@ -410,6 +411,7 @@ class SettingsDataStore(private val context: Context) {
             stretchBlendPoint = getFloat(KEY_STRETCH_BLEND_POINT, "DISPLAY_stretchBlendPoint", getFloat(KEY_STRETCH_BLEND_SPAN, "DISPLAY_stretchBlendSpan", 0.90f)).coerceIn(0.10f, 1.0f),
             stretchBlendDistance = getFloat(KEY_STRETCH_BLEND_DISTANCE, "DISPLAY_stretchBlendDistance", 0.10f).coerceIn(0.0f, 0.50f),
             stretchSampleWidth = getInt(KEY_STRETCH_SAMPLE_WIDTH, "DISPLAY_stretchSampleWidth", 2).coerceIn(1, 10),
+            stretchFadeEdge = getBool(KEY_STRETCH_FADE_EDGE, "DISPLAY_stretchFadeEdge", false),
             blendPretreatment = getBool(KEY_BLEND_PRETREATMENT, "DISPLAY_blendPretreatment", true),
             matchArtColorPriority = matchArtColorPriority,
             adaptiveDockedArt = getBool(KEY_ADAPTIVE_DOCKED_ART, "DISPLAY_adaptiveDockedArt", false),
@@ -1239,6 +1241,7 @@ class SettingsDataStore(private val context: Context) {
                     "DISPLAY_showAlbumArt" -> prefs[KEY_SHOW_ALBUM_ART] = !(prefs[KEY_SHOW_ALBUM_ART] ?: true)
                     "DISPLAY_albumArtColors" -> prefs[KEY_ALBUM_ART_COLORS] = !(prefs[KEY_ALBUM_ART_COLORS] ?: true)
                     "DISPLAY_stretchArt" -> prefs[KEY_STRETCH_ART] = !(prefs[KEY_STRETCH_ART] ?: false)
+                    "DISPLAY_stretchFadeEdge" -> prefs[KEY_STRETCH_FADE_EDGE] = !(prefs[KEY_STRETCH_FADE_EDGE] ?: false)
                     "DISPLAY_echoArtEnabled" -> prefs[KEY_ECHO_ART_ENABLED] = !(prefs[KEY_ECHO_ART_ENABLED] ?: false)
                     "DISPLAY_blurArtEnabled" -> prefs[KEY_BLUR_ART_ENABLED] = !(prefs[KEY_BLUR_ART_ENABLED] ?: false)
                     "DISPLAY_adaptiveDockedArt" -> prefs[KEY_ADAPTIVE_DOCKED_ART] = !(prefs[KEY_ADAPTIVE_DOCKED_ART] ?: false)
@@ -1525,6 +1528,8 @@ class SettingsDataStore(private val context: Context) {
                         updatedMap["stretchBlendSpan"] = update.stretchBlendPoint.toString()
                         updatedMap["DISPLAY_stretchSampleWidth"] = update.stretchSampleWidth.toString()
                         updatedMap["stretchSampleWidth"] = update.stretchSampleWidth.toString()
+                        updatedMap["DISPLAY_stretchFadeEdge"] = update.stretchFadeEdge.toString()
+                        updatedMap["stretchFadeEdge"] = update.stretchFadeEdge.toString()
                         updatedMap["DISPLAY_blendPretreatment"] = update.blendPretreatment.toString()
                         updatedMap["blendPretreatment"] = update.blendPretreatment.toString()
                         updatedMap["DISPLAY_artDisplayLayout"] = update.artDisplayLayout.name
@@ -1644,6 +1649,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_STRETCH_BLEND_DISTANCE] = update.stretchBlendDistance.coerceIn(0.0f, 0.50f)
             prefs[KEY_STRETCH_BLEND_SPAN] = update.stretchBlendPoint.coerceIn(0.10f, 1.0f)
             prefs[KEY_STRETCH_SAMPLE_WIDTH] = update.stretchSampleWidth.coerceIn(1, 10)
+            prefs[KEY_STRETCH_FADE_EDGE] = update.stretchFadeEdge
             prefs[KEY_BLEND_PRETREATMENT] = update.blendPretreatment
             prefs[KEY_MATCH_ART_COLOR_PRIORITY] = update.matchArtColorPriority.ordinal
             prefs[KEY_ADAPTIVE_DOCKED_ART] = update.adaptiveDockedArt
@@ -1890,6 +1896,7 @@ class SettingsDataStore(private val context: Context) {
                     stretchBlendPoint = dJson.optDouble("stretchBlendPoint", dJson.optDouble("stretchBlendSpan", currentDisplay.stretchBlendPoint.toDouble())).toFloat().coerceIn(0.10f, 1.0f),
                     stretchBlendDistance = dJson.optDouble("stretchBlendDistance", currentDisplay.stretchBlendDistance.toDouble()).toFloat().coerceIn(0.0f, 0.50f),
                     stretchSampleWidth = dJson.optInt("stretchSampleWidth", currentDisplay.stretchSampleWidth).coerceIn(1, 10),
+                    stretchFadeEdge = dJson.optBoolean("stretchFadeEdge", currentDisplay.stretchFadeEdge),
                     blendPretreatment = dJson.optBoolean("blendPretreatment", currentDisplay.blendPretreatment),
                     matchArtColorPriority = runCatching { ArtColorPriority.valueOf(dJson.getString("matchArtColorPriority")) }.getOrDefault(currentDisplay.matchArtColorPriority),
                     adaptiveDockedArt = dJson.optBoolean("adaptiveDockedArt", currentDisplay.adaptiveDockedArt),

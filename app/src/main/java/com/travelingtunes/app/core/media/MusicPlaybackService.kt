@@ -1861,6 +1861,10 @@ class MusicPlaybackService : MediaLibraryService() {
                         }
                         resolvedSongs.addAll(shuffledQueue)
                         playStartIndex = 0
+                        withContext(Dispatchers.Main) {
+                            playbackManager.setShuffleMode(ShuffleMode.SONGS)
+                            playbackManager.setRepeatMode(RepeatMode.OFF)
+                        }
                     } else if (requestedId == "category_queue" || requestedId == "queue" || requestedId == "category_picker") {
                         val playlist = playbackManager.currentPlaylist.value
                         val currentSong = playbackManager.currentSong.value
@@ -2238,7 +2242,7 @@ fun songToMediaItem(
 
     val artUri = if (!showAlbumArt) {
         null
-    } else if (effectiveContext != null) {
+    } else if (includeArtworkData && effectiveContext != null) {
         val effectivePanelType = panelType
             ?: (if (hasExplicitHints) {
                 ArtCropFillHelper.determineAutoPanelType(
@@ -2324,7 +2328,7 @@ fun songToMediaItem(
         song.artworkUri
     }
 
-    if (artUri != null && effectiveContext != null) {
+    if (includeArtworkData && artUri != null && effectiveContext != null) {
         grantAutoUriPermissions(effectiveContext, artUri)
     }
 

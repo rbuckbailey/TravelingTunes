@@ -79,6 +79,7 @@ data class ConfigOption(
             ConfigOption("DISPLAY_stretchBlendPoint", "Art, HUD & Display", "Stretch Blend Point", isBooleanToggle = false),
             ConfigOption("DISPLAY_stretchBlendDistance", "Art, HUD & Display", "Stretch Blend Distance", isBooleanToggle = false),
             ConfigOption("DISPLAY_stretchSampleWidth", "Art, HUD & Display", "Stretch Sample Width", isBooleanToggle = false),
+            ConfigOption("DISPLAY_stretchFadeEdge", "Art, HUD & Display", "Fade Stretched Edge", isBooleanToggle = true),
             ConfigOption("DISPLAY_blendPretreatment", "Art, HUD & Display", "Blend Art Pre-Treatment", isBooleanToggle = true),
             ConfigOption("DISPLAY_adaptiveDockedArt", "Art, HUD & Display", "Adaptive Docked Art", isBooleanToggle = true),
             ConfigOption("DISPLAY_separateTouchZones", "Art, HUD & Display", "Separate Touch Zones", isBooleanToggle = true),

@@ -2132,6 +2132,8 @@ fun PlayerPageContent(
                                 stretchBlendPoint = displaySettings.stretchBlendPoint,
                                 stretchBlendDistance = displaySettings.stretchBlendDistance,
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
+                                stretchFadeEdge = displaySettings.stretchFadeEdge,
+                                isPretreated = (!isDocked && displaySettings.blendPretreatment),
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2160,6 +2162,8 @@ fun PlayerPageContent(
                                 stretchBlendPoint = displaySettings.stretchBlendPoint,
                                 stretchBlendDistance = displaySettings.stretchBlendDistance,
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
+                                stretchFadeEdge = displaySettings.stretchFadeEdge,
+                                isPretreated = (!isDocked && displaySettings.blendPretreatment),
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2198,6 +2202,8 @@ fun PlayerPageContent(
                                 stretchBlendPoint = displaySettings.stretchBlendPoint,
                                 stretchBlendDistance = displaySettings.stretchBlendDistance,
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
+                                stretchFadeEdge = displaySettings.stretchFadeEdge,
+                                isPretreated = (!isDocked && displaySettings.blendPretreatment),
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2226,6 +2232,7 @@ fun PlayerPageContent(
                                 stretchBlendPoint = displaySettings.stretchBlendPoint,
                                 stretchBlendDistance = displaySettings.stretchBlendDistance,
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
+                                stretchFadeEdge = displaySettings.stretchFadeEdge,
                                 isPretreated = (!isDocked && displaySettings.blendPretreatment),
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -2596,6 +2603,7 @@ fun PlayerAlbumArtBackground(
                     stretchBlendPoint = displaySettings.stretchBlendPoint,
                     stretchBlendDistance = displaySettings.stretchBlendDistance,
                     stretchSampleWidth = displaySettings.stretchSampleWidth,
+                    stretchFadeEdge = displaySettings.stretchFadeEdge,
                     isPretreated = displaySettings.blendPretreatment
                 )
             } else if (displaySettings.albumArtScale == ArtScaleOption.ASPECT_FIT) {
@@ -2810,6 +2818,7 @@ private fun StretchSliceWithGradients(
     stretchBlendPoint: Float,
     stretchBlendDistance: Float,
     isPretreated: Boolean = false,
+    stretchFadeEdge: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val d = stretchBlendDistance.coerceIn(0.001f, 0.50f)
@@ -2823,43 +2832,66 @@ private fun StretchSliceWithGradients(
         if (targetSat < 0.999f) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(targetSat) }) else null
     }
 
-    val alphaStops = if (isPretreated) {
-        if (isSeamAtStart) {
+    val alphaStops = if (!stretchFadeEdge) {
+        if (isPretreated) {
             arrayOf(
                 0.0f to Color.Black.copy(alpha = targetFade),
-                sMid to Color.Black.copy(alpha = targetFade),
-                sEnd to Color.Black.copy(alpha = 0.0f),
-                1.0f to Color.Black.copy(alpha = 0.0f)
-            )
-        } else {
-            arrayOf(
-                0.0f to Color.Black.copy(alpha = 0.0f),
-                (1.0f - sEnd).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = 0.0f),
-                (1.0f - sMid).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = targetFade),
                 1.0f to Color.Black.copy(alpha = targetFade)
             )
+        } else {
+            if (isSeamAtStart) {
+                arrayOf(
+                    0.0f to Color.Black.copy(alpha = 1.0f),
+                    sStart to Color.Black.copy(alpha = targetFade),
+                    1.0f to Color.Black.copy(alpha = targetFade)
+                )
+            } else {
+                arrayOf(
+                    0.0f to Color.Black.copy(alpha = targetFade),
+                    (1.0f - sStart).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = targetFade),
+                    1.0f to Color.Black.copy(alpha = 1.0f)
+                )
+            }
         }
     } else {
-        if (isSeamAtStart) {
-            arrayOf(
-                0.0f to Color.Black.copy(alpha = 1.0f),
-                sStart to Color.Black.copy(alpha = targetFade),
-                sMid to Color.Black.copy(alpha = targetFade),
-                sEnd to Color.Black.copy(alpha = 0.0f),
-                1.0f to Color.Black.copy(alpha = 0.0f)
-            )
+        if (isPretreated) {
+            if (isSeamAtStart) {
+                arrayOf(
+                    0.0f to Color.Black.copy(alpha = targetFade),
+                    sMid to Color.Black.copy(alpha = targetFade),
+                    sEnd to Color.Black.copy(alpha = 0.0f),
+                    1.0f to Color.Black.copy(alpha = 0.0f)
+                )
+            } else {
+                arrayOf(
+                    0.0f to Color.Black.copy(alpha = 0.0f),
+                    (1.0f - sEnd).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = 0.0f),
+                    (1.0f - sMid).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = targetFade),
+                    1.0f to Color.Black.copy(alpha = targetFade)
+                )
+            }
         } else {
-            arrayOf(
-                0.0f to Color.Black.copy(alpha = 0.0f),
-                (1.0f - sEnd).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = 0.0f),
-                (1.0f - sMid).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = targetFade),
-                (1.0f - sStart).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = targetFade),
-                1.0f to Color.Black.copy(alpha = 1.0f)
-            )
+            if (isSeamAtStart) {
+                arrayOf(
+                    0.0f to Color.Black.copy(alpha = 1.0f),
+                    sStart to Color.Black.copy(alpha = targetFade),
+                    sMid to Color.Black.copy(alpha = targetFade),
+                    sEnd to Color.Black.copy(alpha = 0.0f),
+                    1.0f to Color.Black.copy(alpha = 0.0f)
+                )
+            } else {
+                arrayOf(
+                    0.0f to Color.Black.copy(alpha = 0.0f),
+                    (1.0f - sEnd).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = 0.0f),
+                    (1.0f - sMid).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = targetFade),
+                    (1.0f - sStart).coerceIn(0.0f, 1.0f) to Color.Black.copy(alpha = targetFade),
+                    1.0f to Color.Black.copy(alpha = 1.0f)
+                )
+            }
         }
     }
 
-    val showSatOverlay = (!isPretreated && targetSat < 0.999f)
+    val showSatOverlay = (stretchFadeEdge && !isPretreated && targetSat < 0.999f)
 
     val satOverlayStops = if (isSeamAtStart) {
         arrayOf(
@@ -2923,6 +2955,7 @@ private fun StretchedFittedArtBackground(
     stretchBlendPoint: Float = 0.90f,
     stretchBlendDistance: Float = 0.10f,
     stretchSampleWidth: Int = 2,
+    stretchFadeEdge: Boolean = false,
     isPretreated: Boolean = true
 ) {
     val androidBmp = remember(imgBitmap) { imgBitmap.asAndroidBitmap() }
@@ -2991,6 +3024,7 @@ private fun StretchedFittedArtBackground(
                     stretchBlendPoint = stretchBlendPoint,
                     stretchBlendDistance = stretchBlendDistance,
                     isPretreated = isPretreated,
+                    stretchFadeEdge = stretchFadeEdge,
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(with(density) { leftMarginPx.toDp() })
@@ -3008,6 +3042,7 @@ private fun StretchedFittedArtBackground(
                     stretchBlendPoint = stretchBlendPoint,
                     stretchBlendDistance = stretchBlendDistance,
                     isPretreated = isPretreated,
+                    stretchFadeEdge = stretchFadeEdge,
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(with(density) { rightMarginPx.toDp() })
@@ -3046,6 +3081,7 @@ private fun StretchedFittedArtBackground(
                     stretchBlendPoint = stretchBlendPoint,
                     stretchBlendDistance = stretchBlendDistance,
                     isPretreated = isPretreated,
+                    stretchFadeEdge = stretchFadeEdge,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(with(density) { topMarginPx.toDp() })
@@ -3063,6 +3099,7 @@ private fun StretchedFittedArtBackground(
                     stretchBlendPoint = stretchBlendPoint,
                     stretchBlendDistance = stretchBlendDistance,
                     isPretreated = isPretreated,
+                    stretchFadeEdge = stretchFadeEdge,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(with(density) { bottomMarginPx.toDp() })
@@ -4510,6 +4547,7 @@ private fun StretchedEdgeBackground(
     stretchBlendPoint: Float = 0.90f,
     stretchBlendDistance: Float = 0.10f,
     stretchSampleWidth: Int = 2,
+    stretchFadeEdge: Boolean = false,
     isPretreated: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -4586,6 +4624,7 @@ private fun StretchedEdgeBackground(
         stretchBlendPoint = stretchBlendPoint,
         stretchBlendDistance = stretchBlendDistance,
         isPretreated = isPretreated,
+        stretchFadeEdge = stretchFadeEdge,
         modifier = modifier
     )
 }

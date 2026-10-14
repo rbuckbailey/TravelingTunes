@@ -586,7 +586,9 @@ class MainActivity : ComponentActivity() {
                         startIndex = savedState.activeSongIndex,
                         positionMs = savedState.positionMs,
                         shuffle = savedState.isShuffle,
-                        repeat = savedState.isRepeat
+                        repeat = savedState.isRepeat,
+                        repeatMode = savedState.repeatMode,
+                        shuffleMode = savedState.shuffleMode
                     )
                 } else {
                     playbackManager.setPlaylistAndPlay(allSongs, 0, shuffle = true)

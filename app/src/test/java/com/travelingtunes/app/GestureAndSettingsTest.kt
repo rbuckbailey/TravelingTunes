@@ -1218,6 +1218,7 @@ class GestureAndSettingsTest {
     fun testArtColorPriorityEnumAndDisplaySettingsDefaults() {
         val display = com.travelingtunes.app.core.model.DisplaySettings()
         assertFalse(display.stretchArt)
+        assertFalse(display.stretchFadeEdge)
         assertFalse(display.adaptiveDockedArt)
         assertEquals(com.travelingtunes.app.core.model.ArtColorPriority.CENTER, display.matchArtColorPriority)
 
@@ -1263,6 +1264,7 @@ class GestureAndSettingsTest {
     fun testSettingsBackupAndRestoreWithNewDockedAndEdgeOptions() {
         val display = com.travelingtunes.app.core.model.DisplaySettings(
             stretchArt = true,
+            stretchFadeEdge = true,
             adaptiveDockedArt = true,
             matchArtColorPriority = com.travelingtunes.app.core.model.ArtColorPriority.WHOLE
         )
@@ -1276,6 +1278,7 @@ class GestureAndSettingsTest {
         )
 
         assertTrue(json.contains("\"stretchArt\": true"))
+        assertTrue(json.contains("\"stretchFadeEdge\": true"))
         assertTrue(json.contains("\"adaptiveDockedArt\": true"))
         assertTrue(json.contains("\"matchArtColorPriority\": \"WHOLE\""))
     }

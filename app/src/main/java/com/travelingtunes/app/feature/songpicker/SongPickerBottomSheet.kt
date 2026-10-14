@@ -818,16 +818,14 @@ fun SongPickerBottomSheet(
                                                 val selectedSong = songsList[index]
                                                 val fullList = songsList
                                                 val indexInFull = fullList.indexOfFirst { it.id == selectedSong.id }.coerceAtLeast(index)
-                                                playbackManager.setPlaylistAndPlay(fullList, indexInFull)
-                                                if (selectedAlbum != null) {
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.ALBUM)
-                                                } else if (selectedArtist != null) {
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.ARTIST)
-                                                } else if (selectedGenre != null) {
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.GENRE)
-                                                } else if (selectedFolder != null) {
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.FOLDER)
+                                                val targetRepeatMode = when {
+                                                    selectedAlbum != null -> com.travelingtunes.app.core.model.RepeatMode.ALBUM
+                                                    selectedArtist != null -> com.travelingtunes.app.core.model.RepeatMode.ARTIST
+                                                    selectedGenre != null -> com.travelingtunes.app.core.model.RepeatMode.GENRE
+                                                    selectedFolder != null -> com.travelingtunes.app.core.model.RepeatMode.FOLDER
+                                                    else -> com.travelingtunes.app.core.model.RepeatMode.OFF
                                                 }
+                                                playbackManager.setPlaylistAndPlay(fullList, indexInFull, repeatMode = targetRepeatMode)
                                                 onDismiss()
                                             }
                                         },
@@ -848,16 +846,14 @@ fun SongPickerBottomSheet(
                                                 val selectedSong = songsList[index]
                                                 val fullList = songsList
                                                 val indexInFull = fullList.indexOfFirst { it.id == selectedSong.id }.coerceAtLeast(index)
-                                                playbackManager.setPlaylistAndPlay(fullList, indexInFull)
-                                                if (selectedAlbum != null) {
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.ALBUM)
-                                                } else if (selectedArtist != null) {
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.ARTIST)
-                                                } else if (selectedGenre != null) {
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.GENRE)
-                                                } else if (selectedFolder != null) {
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.FOLDER)
+                                                val targetRepeatMode = when {
+                                                    selectedAlbum != null -> com.travelingtunes.app.core.model.RepeatMode.ALBUM
+                                                    selectedArtist != null -> com.travelingtunes.app.core.model.RepeatMode.ARTIST
+                                                    selectedGenre != null -> com.travelingtunes.app.core.model.RepeatMode.GENRE
+                                                    selectedFolder != null -> com.travelingtunes.app.core.model.RepeatMode.FOLDER
+                                                    else -> com.travelingtunes.app.core.model.RepeatMode.OFF
                                                 }
+                                                playbackManager.setPlaylistAndPlay(fullList, indexInFull, repeatMode = targetRepeatMode)
                                                 onDismiss()
                                             }
                                         }
@@ -895,8 +891,7 @@ fun SongPickerBottomSheet(
                                                 }
                                                 val playSongs = albumSongs.ifEmpty { musicDatabase.getSongsByAlbum(album.name) }
                                                 if (playSongs.isNotEmpty()) {
-                                                    playbackManager.setPlaylistAndPlay(playSongs, 0)
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.ALBUM)
+                                                    playbackManager.setPlaylistAndPlay(playSongs, 0, repeatMode = com.travelingtunes.app.core.model.RepeatMode.ALBUM)
                                                 }
                                                 onDismiss()
                                             }
@@ -970,8 +965,7 @@ fun SongPickerBottomSheet(
                                             coroutineScope.launch {
                                                 val artistSongs = musicDatabase.getSongsByArtist(artist)
                                                 if (artistSongs.isNotEmpty()) {
-                                                    playbackManager.setPlaylistAndPlay(artistSongs, 0)
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.ARTIST)
+                                                    playbackManager.setPlaylistAndPlay(artistSongs, 0, repeatMode = com.travelingtunes.app.core.model.RepeatMode.ARTIST)
                                                 }
                                                 onDismiss()
                                             }
@@ -1019,8 +1013,7 @@ fun SongPickerBottomSheet(
                                             coroutineScope.launch {
                                                 val genreSongs = musicDatabase.getSongsByGenre(genre)
                                                 if (genreSongs.isNotEmpty()) {
-                                                    playbackManager.setPlaylistAndPlay(genreSongs, 0)
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.GENRE)
+                                                    playbackManager.setPlaylistAndPlay(genreSongs, 0, repeatMode = com.travelingtunes.app.core.model.RepeatMode.GENRE)
                                                 }
                                                 onDismiss()
                                             }
@@ -1068,8 +1061,7 @@ fun SongPickerBottomSheet(
                                             coroutineScope.launch {
                                                 val folderSongs = musicDatabase.getSongsByFolder(folder)
                                                 if (folderSongs.isNotEmpty()) {
-                                                    playbackManager.setPlaylistAndPlay(folderSongs, 0)
-                                                    playbackManager.setRepeatMode(com.travelingtunes.app.core.model.RepeatMode.FOLDER)
+                                                    playbackManager.setPlaylistAndPlay(folderSongs, 0, repeatMode = com.travelingtunes.app.core.model.RepeatMode.FOLDER)
                                                 }
                                                 onDismiss()
                                             }

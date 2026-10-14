@@ -2692,6 +2692,30 @@ private fun ArtSettingsContent(
                 )
             }
 
+            if (displaySettings.stretchArt) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, top = 2.dp, bottom = 4.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Fade Stretched Edge", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(
+                            "Fade stretched art out to transparent at the outer screen edge",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = displaySettings.stretchFadeEdge,
+                        onCheckedChange = { checked ->
+                            onUpdateDisplaySettings(displaySettings.copy(stretchFadeEdge = checked))
+                        }
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,

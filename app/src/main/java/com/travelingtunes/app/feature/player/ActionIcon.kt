@@ -106,17 +106,24 @@ import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.travelingtunes.app.core.model.GestureAction
 import com.travelingtunes.app.core.model.RepeatMode
 import com.travelingtunes.app.core.model.ShuffleMode
@@ -444,8 +451,30 @@ fun EditTagsCutoutIcon(
     iconSize: Dp,
     modifier: Modifier = Modifier
 ) {
-    val tagPainter = rememberVectorPainter(Icons.Default.LocalOffer)
+    val density = LocalDensity.current
     val pencilPainter = rememberVectorPainter(Icons.Default.Edit)
+    val fontSize = with(density) { (iconSize * 0.72f).toSp() }
+
+    val pxSize = with(density) { iconSize.toPx().coerceAtLeast(1f).roundToInt() }
+    val pencilBitmap = remember(pxSize, pencilPainter) {
+        val bitmap = ImageBitmap(pxSize, pxSize)
+        val canvas = androidx.compose.ui.graphics.Canvas(bitmap)
+        val drawScope = CanvasDrawScope()
+        drawScope.draw(
+            density = density,
+            layoutDirection = LayoutDirection.Ltr,
+            canvas = canvas,
+            size = Size(pxSize.toFloat(), pxSize.toFloat())
+        ) {
+            pencilPainter.apply {
+                draw(
+                    size = Size(pxSize.toFloat(), pxSize.toFloat()),
+                    colorFilter = ColorFilter.tint(Color.Black)
+                )
+            }
+        }
+        bitmap
+    }
 
     Box(
         modifier = modifier
@@ -453,23 +482,54 @@ fun EditTagsCutoutIcon(
             .graphicsLayer { alpha = 0.99f },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            tagPainter.apply { draw(size, colorFilter = ColorFilter.tint(tint)) }
+        Text(
+            text = "🏷️",
+            style = TextStyle(
+                fontSize = fontSize,
+                textAlign = TextAlign.Center,
+                color = tint
+            ),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawContent()
+                    drawRect(color = tint, blendMode = BlendMode.SrcIn)
 
-            val pencilWidth = size.width * 0.55f
-            val pencilHeight = size.height * 0.55f
-            val pencilSize = Size(pencilWidth, pencilHeight)
-            val pencilOffset = Offset(size.width * 0.45f, size.height * 0.45f)
+                    val w = size.width
+                    val h = size.height
 
-            translate(left = pencilOffset.x, top = pencilOffset.y) {
-                val cutoutPaint = Paint().apply {
-                    blendMode = BlendMode.Clear
+                    val pencilW = w * 0.54f
+                    val pencilH = h * 0.54f
+                    val pencilSizeInt = IntSize(pencilW.roundToInt(), pencilH.roundToInt())
+                    val pencilOffsetInt = IntOffset((w * 0.40f).roundToInt(), (h * 0.38f).roundToInt())
+
+                    val cutoutScale = 1.25f
+                    val cutoutW = pencilW * cutoutScale
+                    val cutoutH = pencilH * cutoutScale
+                    val cutoutSizeInt = IntSize(cutoutW.roundToInt(), cutoutH.roundToInt())
+                    val cutoutOffsetInt = IntOffset(
+                        (pencilOffsetInt.x - (cutoutW - pencilW) / 2f).roundToInt(),
+                        (pencilOffsetInt.y - (cutoutH - pencilH) / 2f).roundToInt()
+                    )
+
+                    drawImage(
+                        image = pencilBitmap,
+                        dstOffset = cutoutOffsetInt,
+                        dstSize = cutoutSizeInt,
+                        blendMode = BlendMode.DstOut
+                    )
+
+                    drawImage(
+                        image = pencilBitmap,
+                        dstOffset = pencilOffsetInt,
+                        dstSize = pencilSizeInt,
+                        colorFilter = ColorFilter.tint(tint),
+                        blendMode = BlendMode.SrcOver
+                    )
                 }
-                drawContext.canvas.saveLayer(Rect(Offset.Zero, pencilSize), cutoutPaint)
-                pencilPainter.apply { draw(pencilSize, colorFilter = ColorFilter.tint(Color.Black)) }
-                drawContext.canvas.restore()
-            }
-        }
+        )
     }
 }
 
