@@ -2916,6 +2916,36 @@ private fun ArtSettingsContent(
                             modifier = Modifier.width(64.dp)
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onUpdateDisplaySettings(displaySettings.copy(blendPretreatment = !displaySettings.blendPretreatment))
+                            }
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Apply Art Pre-Treatment to Blends",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = "Stretched, blurred, and echoed background blends inherit album art fade and saturation settings.",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = displaySettings.blendPretreatment,
+                            onCheckedChange = { checked ->
+                                onUpdateDisplaySettings(displaySettings.copy(blendPretreatment = checked))
+                            }
+                        )
+                    }
                 }
             }
         }

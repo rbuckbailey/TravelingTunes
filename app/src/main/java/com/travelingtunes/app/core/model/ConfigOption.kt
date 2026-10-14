@@ -78,6 +78,7 @@ data class ConfigOption(
             ConfigOption("DISPLAY_echoBaseAlpha", "Art, HUD & Display", "Echo Base Alpha", isBooleanToggle = false),
             ConfigOption("DISPLAY_stretchBlendSpan", "Art, HUD & Display", "Stretch Blend Span", isBooleanToggle = false),
             ConfigOption("DISPLAY_stretchSampleWidth", "Art, HUD & Display", "Stretch Sample Width", isBooleanToggle = false),
+            ConfigOption("DISPLAY_blendPretreatment", "Art, HUD & Display", "Blend Art Pre-Treatment", isBooleanToggle = true),
             ConfigOption("DISPLAY_adaptiveDockedArt", "Art, HUD & Display", "Adaptive Docked Art", isBooleanToggle = true),
             ConfigOption("DISPLAY_separateTouchZones", "Art, HUD & Display", "Separate Touch Zones", isBooleanToggle = true),
             ConfigOption("ACTION_OPEN_ART_TAGS_EDITOR", "Art, HUD & Display", "Art & Tags Editor / Replace Art", isBooleanToggle = false),

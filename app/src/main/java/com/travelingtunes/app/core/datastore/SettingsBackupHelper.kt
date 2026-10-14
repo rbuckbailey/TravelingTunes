@@ -56,6 +56,7 @@ object SettingsBackupHelper {
         sb.append("    \"echoBaseAlpha\": ${display.echoBaseAlpha},\n")
         sb.append("    \"stretchBlendSpan\": ${display.stretchBlendSpan},\n")
         sb.append("    \"stretchSampleWidth\": ${display.stretchSampleWidth},\n")
+        sb.append("    \"blendPretreatment\": ${display.blendPretreatment},\n")
         sb.append("    \"matchArtColorPriority\": \"${display.matchArtColorPriority.name}\",\n")
         sb.append("    \"adaptiveDockedArt\": ${display.adaptiveDockedArt},\n")
         sb.append("    \"separateTouchZones\": ${display.separateTouchZones},\n")

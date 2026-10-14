@@ -108,6 +108,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_ECHO_BASE_ALPHA = floatPreferencesKey("echoBaseAlpha")
         val KEY_STRETCH_BLEND_SPAN = floatPreferencesKey("stretchBlendSpan")
         val KEY_STRETCH_SAMPLE_WIDTH = intPreferencesKey("stretchSampleWidth")
+        val KEY_BLEND_PRETREATMENT = booleanPreferencesKey("blendPretreatment")
         val KEY_MATCH_ART_COLOR_PRIORITY = intPreferencesKey("matchArtColorPriority")
         val KEY_ADAPTIVE_DOCKED_ART = booleanPreferencesKey("adaptiveDockedArt")
         val KEY_SEPARATE_TOUCH_ZONES = booleanPreferencesKey("separateTouchZones")
@@ -406,6 +407,7 @@ class SettingsDataStore(private val context: Context) {
             echoBaseAlpha = getFloat(KEY_ECHO_BASE_ALPHA, "DISPLAY_echoBaseAlpha", 0.70f).coerceIn(0.10f, 1.0f),
             stretchBlendSpan = getFloat(KEY_STRETCH_BLEND_SPAN, "DISPLAY_stretchBlendSpan", 0.50f).coerceIn(0.10f, 1.0f),
             stretchSampleWidth = getInt(KEY_STRETCH_SAMPLE_WIDTH, "DISPLAY_stretchSampleWidth", 2).coerceIn(1, 10),
+            blendPretreatment = getBool(KEY_BLEND_PRETREATMENT, "DISPLAY_blendPretreatment", true),
             matchArtColorPriority = matchArtColorPriority,
             adaptiveDockedArt = getBool(KEY_ADAPTIVE_DOCKED_ART, "DISPLAY_adaptiveDockedArt", false),
             separateTouchZones = getBool(KEY_SEPARATE_TOUCH_ZONES, "DISPLAY_separateTouchZones", false),
@@ -1516,6 +1518,8 @@ class SettingsDataStore(private val context: Context) {
                         updatedMap["stretchBlendSpan"] = update.stretchBlendSpan.toString()
                         updatedMap["DISPLAY_stretchSampleWidth"] = update.stretchSampleWidth.toString()
                         updatedMap["stretchSampleWidth"] = update.stretchSampleWidth.toString()
+                        updatedMap["DISPLAY_blendPretreatment"] = update.blendPretreatment.toString()
+                        updatedMap["blendPretreatment"] = update.blendPretreatment.toString()
                         updatedMap["DISPLAY_artDisplayLayout"] = update.artDisplayLayout.name
                         updatedMap["artDisplayLayout"] = update.artDisplayLayout.name
                         updatedMap["DISPLAY_adaptiveDockedArt"] = update.adaptiveDockedArt.toString()
@@ -1631,6 +1635,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_ECHO_BASE_ALPHA] = update.echoBaseAlpha.coerceIn(0.10f, 1.0f)
             prefs[KEY_STRETCH_BLEND_SPAN] = update.stretchBlendSpan.coerceIn(0.10f, 1.0f)
             prefs[KEY_STRETCH_SAMPLE_WIDTH] = update.stretchSampleWidth.coerceIn(1, 10)
+            prefs[KEY_BLEND_PRETREATMENT] = update.blendPretreatment
             prefs[KEY_MATCH_ART_COLOR_PRIORITY] = update.matchArtColorPriority.ordinal
             prefs[KEY_ADAPTIVE_DOCKED_ART] = update.adaptiveDockedArt
             prefs[KEY_SEPARATE_TOUCH_ZONES] = update.separateTouchZones
@@ -1875,6 +1880,7 @@ class SettingsDataStore(private val context: Context) {
                     echoBaseAlpha = dJson.optDouble("echoBaseAlpha", currentDisplay.echoBaseAlpha.toDouble()).toFloat().coerceIn(0.10f, 1.0f),
                     stretchBlendSpan = dJson.optDouble("stretchBlendSpan", currentDisplay.stretchBlendSpan.toDouble()).toFloat().coerceIn(0.10f, 1.0f),
                     stretchSampleWidth = dJson.optInt("stretchSampleWidth", currentDisplay.stretchSampleWidth).coerceIn(1, 10),
+                    blendPretreatment = dJson.optBoolean("blendPretreatment", currentDisplay.blendPretreatment),
                     matchArtColorPriority = runCatching { ArtColorPriority.valueOf(dJson.getString("matchArtColorPriority")) }.getOrDefault(currentDisplay.matchArtColorPriority),
                     adaptiveDockedArt = dJson.optBoolean("adaptiveDockedArt", currentDisplay.adaptiveDockedArt),
                     separateTouchZones = dJson.optBoolean("separateTouchZones", currentDisplay.separateTouchZones),

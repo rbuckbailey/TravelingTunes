@@ -120,6 +120,7 @@ data class DisplaySettings(
     val echoBaseAlpha: Float = 0.70f,
     val stretchBlendSpan: Float = 0.50f,
     val stretchSampleWidth: Int = 2,
+    val blendPretreatment: Boolean = true,
     val matchArtColorPriority: ArtColorPriority = ArtColorPriority.CENTER,
     val adaptiveDockedArt: Boolean = false,
     val separateTouchZones: Boolean = false,

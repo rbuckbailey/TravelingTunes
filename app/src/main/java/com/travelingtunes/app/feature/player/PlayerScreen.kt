@@ -2557,6 +2557,12 @@ fun PlayerAlbumArtBackground(
         val artColorFilter = remember(artSaturation) {
             if (artSaturation < 0.999f) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(artSaturation) }) else null
         }
+        val blendPretreatment = displaySettings.blendPretreatment
+        val blendAlpha = if (isDocked) 1.0f else if (blendPretreatment) displaySettings.albumArtFade.coerceIn(0.0f, 1.0f) else 1.0f
+        val blendSaturation = if (isDocked) 1.0f else if (blendPretreatment) displaySettings.albumArtSaturation.coerceIn(0.0f, 1.0f) else 1.0f
+        val blendColorFilter = remember(blendSaturation) {
+            if (blendSaturation < 0.999f) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(blendSaturation) }) else null
+        }
         val letterboxBgColor = MaterialTheme.colorScheme.background
 
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -2567,7 +2573,8 @@ fun PlayerAlbumArtBackground(
             if (displaySettings.albumArtScale == ArtScaleOption.ASPECT_FIT && displaySettings.blurArtEnabled && containerWidthPx > 0f && containerHeightPx > 0f) {
                 BlurredFittedArtBackground(
                     imgBitmap = imgBitmap,
-                    artAlpha = artAlpha,
+                    artAlpha = blendAlpha,
+                    artColorFilter = blendColorFilter,
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (displaySettings.albumArtScale == ArtScaleOption.ASPECT_FIT && displaySettings.stretchArt && containerWidthPx > 0f && containerHeightPx > 0f) {
@@ -2576,10 +2583,10 @@ fun PlayerAlbumArtBackground(
                     imageAlignment = imageAlignment,
                     containerWidthPx = containerWidthPx,
                     containerHeightPx = containerHeightPx,
-                    artAlpha = artAlpha,
+                    artAlpha = blendAlpha,
                     stretchBlendSpan = displaySettings.stretchBlendSpan,
                     stretchSampleWidth = displaySettings.stretchSampleWidth,
-                    artColorFilter = artColorFilter
+                    artColorFilter = blendColorFilter
                 )
             } else if (displaySettings.albumArtScale == ArtScaleOption.ASPECT_FIT) {
                 val bgAlpha = if (isDocked) 1.0f else displaySettings.albumArtFade.coerceIn(0.0f, 1.0f)
@@ -2593,10 +2600,10 @@ fun PlayerAlbumArtBackground(
                     containerWidthPx = containerWidthPx,
                     containerHeightPx = containerHeightPx,
                     echoCount = displaySettings.echoArtCount.coerceIn(1, 5),
-                    artAlpha = artAlpha,
+                    artAlpha = blendAlpha,
                     echoFadeSpread = displaySettings.echoFadeSpread,
                     echoBaseAlpha = displaySettings.echoBaseAlpha,
-                    artColorFilter = artColorFilter
+                    artColorFilter = blendColorFilter
                 )
             }
 
@@ -2624,7 +2631,6 @@ fun PlayerAlbumArtBackground(
                     modifier = Modifier
                         .size(width = fittedWidthDp, height = fittedHeightDp)
                         .align(imageAlignment)
-                        .background(letterboxBgColor)
                 ) {
                     Image(
                         bitmap = imgBitmap,
@@ -3178,6 +3184,7 @@ private fun DockedEchoArtBackground(
 private fun BlurredFittedArtBackground(
     imgBitmap: ImageBitmap,
     artAlpha: Float,
+    artColorFilter: ColorFilter? = null,
     modifier: Modifier = Modifier
 ) {
     val androidBmp = imgBitmap.asAndroidBitmap()
@@ -3192,6 +3199,7 @@ private fun BlurredFittedArtBackground(
         bitmap = miniBmp,
         contentDescription = "Blurred Fitted Background",
         contentScale = ContentScale.Crop,
+        colorFilter = artColorFilter,
         alpha = (artAlpha * 0.75f).coerceIn(0f, 1f),
         modifier = modifier
             .fillMaxSize()
