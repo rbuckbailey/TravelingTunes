@@ -16,6 +16,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
+import com.travelingtunes.app.core.media.ArtCropFillHelper
+import com.travelingtunes.app.core.media.Edge
 import com.travelingtunes.app.core.model.ColorTheme
 import com.travelingtunes.app.core.theme.TravelingTunesTheme
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -2127,6 +2129,7 @@ fun PlayerPageContent(
                                 dockEdge = dockEdge,
                                 albumArtFade = displaySettings.albumArtFade,
                                 albumArtSaturation = displaySettings.albumArtSaturation,
+                                stretchSampleWidth = displaySettings.stretchSampleWidth,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2152,6 +2155,7 @@ fun PlayerPageContent(
                                 dockEdge = dockEdge,
                                 albumArtFade = displaySettings.albumArtFade,
                                 albumArtSaturation = displaySettings.albumArtSaturation,
+                                stretchSampleWidth = displaySettings.stretchSampleWidth,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2187,6 +2191,7 @@ fun PlayerPageContent(
                                 dockEdge = dockEdge,
                                 albumArtFade = displaySettings.albumArtFade,
                                 albumArtSaturation = displaySettings.albumArtSaturation,
+                                stretchSampleWidth = displaySettings.stretchSampleWidth,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2212,6 +2217,7 @@ fun PlayerPageContent(
                                 dockEdge = dockEdge,
                                 albumArtFade = displaySettings.albumArtFade,
                                 albumArtSaturation = displaySettings.albumArtSaturation,
+                                stretchSampleWidth = displaySettings.stretchSampleWidth,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2572,6 +2578,7 @@ fun PlayerAlbumArtBackground(
                     containerHeightPx = containerHeightPx,
                     artAlpha = artAlpha,
                     stretchBlendSpan = displaySettings.stretchBlendSpan,
+                    stretchSampleWidth = displaySettings.stretchSampleWidth,
                     artColorFilter = artColorFilter
                 )
             } else if (displaySettings.albumArtScale == ArtScaleOption.ASPECT_FIT) {
@@ -2668,6 +2675,7 @@ private fun StretchedFittedArtBackground(
     containerHeightPx: Float,
     artAlpha: Float,
     stretchBlendSpan: Float = 0.50f,
+    stretchSampleWidth: Int = 2,
     artColorFilter: ColorFilter? = null
 ) {
     val androidBmp = remember(imgBitmap) { imgBitmap.asAndroidBitmap() }
@@ -2680,24 +2688,24 @@ private fun StretchedFittedArtBackground(
     val bmpAspect = bmpWidth.toFloat() / bmpHeight.toFloat()
     val containerAspect = containerWidthPx / containerHeightPx
 
-    val leftEdgeBmp = remember(androidBmp) {
+    val leftEdgeBmp = remember(androidBmp, stretchSampleWidth) {
         try {
-            android.graphics.Bitmap.createBitmap(androidBmp, 0, 0, 1, bmpHeight).asImageBitmap()
+            ArtCropFillHelper.extractSmoothedEdgeSlice(androidBmp, Edge.LEFT, stripWidth = stretchSampleWidth).asImageBitmap()
         } catch (e: Exception) { null }
     }
-    val rightEdgeBmp = remember(androidBmp) {
+    val rightEdgeBmp = remember(androidBmp, stretchSampleWidth) {
         try {
-            android.graphics.Bitmap.createBitmap(androidBmp, (bmpWidth - 1).coerceAtLeast(0), 0, 1, bmpHeight).asImageBitmap()
+            ArtCropFillHelper.extractSmoothedEdgeSlice(androidBmp, Edge.RIGHT, stripWidth = stretchSampleWidth).asImageBitmap()
         } catch (e: Exception) { null }
     }
-    val topEdgeBmp = remember(androidBmp) {
+    val topEdgeBmp = remember(androidBmp, stretchSampleWidth) {
         try {
-            android.graphics.Bitmap.createBitmap(androidBmp, 0, 0, bmpWidth, 1).asImageBitmap()
+            ArtCropFillHelper.extractSmoothedEdgeSlice(androidBmp, Edge.TOP, stripWidth = stretchSampleWidth).asImageBitmap()
         } catch (e: Exception) { null }
     }
-    val bottomEdgeBmp = remember(androidBmp) {
+    val bottomEdgeBmp = remember(androidBmp, stretchSampleWidth) {
         try {
-            android.graphics.Bitmap.createBitmap(androidBmp, 0, (bmpHeight - 1).coerceAtLeast(0), bmpWidth, 1).asImageBitmap()
+            ArtCropFillHelper.extractSmoothedEdgeSlice(androidBmp, Edge.BOTTOM, stripWidth = stretchSampleWidth).asImageBitmap()
         } catch (e: Exception) { null }
     }
 
@@ -4327,6 +4335,7 @@ private fun StretchedEdgeBackground(
     dockEdge: DockAdjacentEdge,
     albumArtFade: Float,
     albumArtSaturation: Float = 1.0f,
+    stretchSampleWidth: Int = 2,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -4363,23 +4372,23 @@ private fun StretchedEdgeBackground(
         bitmap?.takeIf { !it.isRecycled }
     } ?: return
 
-    val edgeBitmap = remember(imgBitmap, dockEdge) {
+    val edgeBitmap = remember(imgBitmap, dockEdge, stretchSampleWidth) {
         val w = imgBitmap.width
         val h = imgBitmap.height
         if (w <= 0 || h <= 0) null else {
             try {
                 when (dockEdge) {
                     DockAdjacentEdge.LEFT -> {
-                        android.graphics.Bitmap.createBitmap(imgBitmap, (w - 1).coerceAtLeast(0), 0, 1, h)
+                        ArtCropFillHelper.extractSmoothedEdgeSlice(imgBitmap, Edge.RIGHT, stripWidth = stretchSampleWidth)
                     }
                     DockAdjacentEdge.RIGHT -> {
-                        android.graphics.Bitmap.createBitmap(imgBitmap, 0, 0, 1, h)
+                        ArtCropFillHelper.extractSmoothedEdgeSlice(imgBitmap, Edge.LEFT, stripWidth = stretchSampleWidth)
                     }
                     DockAdjacentEdge.TOP -> {
-                        android.graphics.Bitmap.createBitmap(imgBitmap, 0, (h - 1).coerceAtLeast(0), w, 1)
+                        ArtCropFillHelper.extractSmoothedEdgeSlice(imgBitmap, Edge.BOTTOM, stripWidth = stretchSampleWidth)
                     }
                     DockAdjacentEdge.BOTTOM -> {
-                        android.graphics.Bitmap.createBitmap(imgBitmap, 0, 0, w, 1)
+                        ArtCropFillHelper.extractSmoothedEdgeSlice(imgBitmap, Edge.TOP, stripWidth = stretchSampleWidth)
                     }
                 }.asImageBitmap()
             } catch (e: Exception) {

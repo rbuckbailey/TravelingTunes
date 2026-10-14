@@ -119,6 +119,7 @@ data class DisplaySettings(
     val echoFadeSpread: Float = 0.45f,
     val echoBaseAlpha: Float = 0.70f,
     val stretchBlendSpan: Float = 0.50f,
+    val stretchSampleWidth: Int = 2,
     val matchArtColorPriority: ArtColorPriority = ArtColorPriority.CENTER,
     val adaptiveDockedArt: Boolean = false,
     val separateTouchZones: Boolean = false,

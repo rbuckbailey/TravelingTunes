@@ -48,6 +48,13 @@ enum class AutoPanelType {
     SMALL_PORTRAIT_MAPS
 }
 
+enum class Edge {
+    LEFT,
+    RIGHT,
+    TOP,
+    BOTTOM
+}
+
 object ArtCropFillHelper {
 
     fun isNonSquare(bitmap: Bitmap?): Boolean {
@@ -58,6 +65,91 @@ object ArtCropFillHelper {
     fun isNonSquare(width: Int, height: Int): Boolean {
         if (width <= 0 || height <= 0) return false
         return width != height
+    }
+
+    /**
+     * Extracts a 1-pixel wide/tall slice from the specified edge of [original] by averaging
+     * colors inward across a narrow strip (perpendicular to the edge), bypassing extreme outer
+     * edge compression artifacts while maintaining crisp color transitions along the edge.
+     */
+    fun extractSmoothedEdgeSlice(
+        original: Bitmap,
+        edge: Edge,
+        insetPx: Int = 2,
+        stripWidth: Int = 2
+    ): Bitmap {
+        if (original.isRecycled || original.width <= 0 || original.height <= 0) {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
+
+        val origW = original.width
+        val origH = original.height
+        val isVertical = (edge == Edge.LEFT || edge == Edge.RIGHT)
+
+        val maxDim = if (isVertical) origW else origH
+        val safeInset = insetPx.coerceIn(0, (maxDim - 1) / 2)
+        val safeStrip = stripWidth.coerceIn(1, maxDim - safeInset)
+
+        val sliceWidth = if (isVertical) 1 else origW
+        val sliceHeight = if (isVertical) origH else 1
+
+        val rawSlice = Bitmap.createBitmap(sliceWidth, sliceHeight, Bitmap.Config.ARGB_8888)
+
+        if (isVertical) {
+            val xStart = if (edge == Edge.LEFT) {
+                safeInset
+            } else {
+                (origW - safeInset - safeStrip).coerceAtLeast(0)
+            }
+            val pixels = IntArray(safeStrip)
+            for (y in 0 until origH) {
+                original.getPixels(pixels, 0, safeStrip, xStart, y, safeStrip, 1)
+                var sumA = 0
+                var sumR = 0
+                var sumG = 0
+                var sumB = 0
+                for (i in 0 until safeStrip) {
+                    val p = pixels[i]
+                    sumA += (p ushr 24) and 0xFF
+                    sumR += (p ushr 16) and 0xFF
+                    sumG += (p ushr 8) and 0xFF
+                    sumB += p and 0xFF
+                }
+                val avgColor = ((sumA / safeStrip) shl 24) or
+                        ((sumR / safeStrip) shl 16) or
+                        ((sumG / safeStrip) shl 8) or
+                        (sumB / safeStrip)
+                rawSlice.setPixel(0, y, avgColor)
+            }
+        } else {
+            val yStart = if (edge == Edge.TOP) {
+                safeInset
+            } else {
+                (origH - safeInset - safeStrip).coerceAtLeast(0)
+            }
+            val pixels = IntArray(safeStrip)
+            for (x in 0 until origW) {
+                original.getPixels(pixels, 0, 1, x, yStart, 1, safeStrip)
+                var sumA = 0
+                var sumR = 0
+                var sumG = 0
+                var sumB = 0
+                for (i in 0 until safeStrip) {
+                    val p = pixels[i]
+                    sumA += (p ushr 24) and 0xFF
+                    sumR += (p ushr 16) and 0xFF
+                    sumG += (p ushr 8) and 0xFF
+                    sumB += p and 0xFF
+                }
+                val avgColor = ((sumA / safeStrip) shl 24) or
+                        ((sumR / safeStrip) shl 16) or
+                        ((sumG / safeStrip) shl 8) or
+                        (sumB / safeStrip)
+                rawSlice.setPixel(x, 0, avgColor)
+            }
+        }
+
+        return rawSlice
     }
 
     fun processNonDestructiveSquare(
@@ -138,54 +230,60 @@ object ArtCropFillHelper {
 
                 // 2. Stretch top margin if dstY > 0
                 if (dstY > 0) {
-                    val topSlice = Bitmap.createBitmap(original, 0, 0, origW, 1)
-                    val srcRect = android.graphics.Rect(0, 0, origW, 1)
+                    val topSlice = extractSmoothedEdgeSlice(original, Edge.TOP)
+                    val srcRect = android.graphics.Rect(0, 0, topSlice.width, topSlice.height)
                     val dstRect = android.graphics.Rect(dstX, 0, dstX + origW, dstY)
                     canvas.drawBitmap(topSlice, srcRect, dstRect, paint)
+                    if (topSlice != original) topSlice.recycle()
                 }
 
                 // 3. Stretch bottom margin if dstY + origH < squareDim
                 if (dstY + origH < squareDim) {
-                    val bottomSlice = Bitmap.createBitmap(original, 0, origH - 1, origW, 1)
-                    val srcRect = android.graphics.Rect(0, 0, origW, 1)
+                    val bottomSlice = extractSmoothedEdgeSlice(original, Edge.BOTTOM)
+                    val srcRect = android.graphics.Rect(0, 0, bottomSlice.width, bottomSlice.height)
                     val dstRect = android.graphics.Rect(dstX, dstY + origH, dstX + origW, squareDim)
                     canvas.drawBitmap(bottomSlice, srcRect, dstRect, paint)
+                    if (bottomSlice != original) bottomSlice.recycle()
                 }
 
                 // 4. Stretch left margin if dstX > 0
                 if (dstX > 0) {
-                    val leftSlice = Bitmap.createBitmap(original, 0, 0, 1, origH)
-                    val srcRect = android.graphics.Rect(0, 0, 1, origH)
+                    val leftSlice = extractSmoothedEdgeSlice(original, Edge.LEFT)
+                    val srcRect = android.graphics.Rect(0, 0, leftSlice.width, leftSlice.height)
                     val dstRect = android.graphics.Rect(0, dstY, dstX, dstY + origH)
                     canvas.drawBitmap(leftSlice, srcRect, dstRect, paint)
+                    if (leftSlice != original) leftSlice.recycle()
                 }
 
                 // 5. Stretch right margin if dstX + origW < squareDim
                 if (dstX + origW < squareDim) {
-                    val rightSlice = Bitmap.createBitmap(original, origW - 1, 0, 1, origH)
-                    val srcRect = android.graphics.Rect(0, 0, 1, origH)
+                    val rightSlice = extractSmoothedEdgeSlice(original, Edge.RIGHT)
+                    val srcRect = android.graphics.Rect(0, 0, rightSlice.width, rightSlice.height)
                     val dstRect = android.graphics.Rect(dstX + origW, dstY, squareDim, dstY + origH)
                     canvas.drawBitmap(rightSlice, srcRect, dstRect, paint)
+                    if (rightSlice != original) rightSlice.recycle()
                 }
 
                 // 6. Fill top-left, top-right, bottom-left, bottom-right corners if needed
+                val cornerInsetX = 2.coerceIn(0, origW - 1)
+                val cornerInsetY = 2.coerceIn(0, origH - 1)
                 if (dstX > 0 && dstY > 0) {
-                    val tlColor = try { original.getPixel(0, 0) } catch (_: Exception) { Color.BLACK }
+                    val tlColor = try { original.getPixel(cornerInsetX, cornerInsetY) } catch (_: Exception) { Color.BLACK }
                     val p = Paint().apply { color = tlColor }
                     canvas.drawRect(0f, 0f, dstX.toFloat(), dstY.toFloat(), p)
                 }
                 if (dstX + origW < squareDim && dstY > 0) {
-                    val trColor = try { original.getPixel(origW - 1, 0) } catch (_: Exception) { Color.BLACK }
+                    val trColor = try { original.getPixel(origW - 1 - cornerInsetX, cornerInsetY) } catch (_: Exception) { Color.BLACK }
                     val p = Paint().apply { color = trColor }
                     canvas.drawRect((dstX + origW).toFloat(), 0f, squareDim.toFloat(), dstY.toFloat(), p)
                 }
                 if (dstX > 0 && dstY + origH < squareDim) {
-                    val blColor = try { original.getPixel(0, origH - 1) } catch (_: Exception) { Color.BLACK }
+                    val blColor = try { original.getPixel(cornerInsetX, origH - 1 - cornerInsetY) } catch (_: Exception) { Color.BLACK }
                     val p = Paint().apply { color = blColor }
-                    canvas.drawRect(0f, (dstY + origH).toFloat(), dstX.toFloat(), squareDim.toFloat(), p)
+                    canvas.drawRect(0f, (dstY + origH).toFloat(), squareDim.toFloat(), squareDim.toFloat(), p)
                 }
                 if (dstX + origW < squareDim && dstY + origH < squareDim) {
-                    val brColor = try { original.getPixel(origW - 1, origH - 1) } catch (_: Exception) { Color.BLACK }
+                    val brColor = try { original.getPixel(origW - 1 - cornerInsetX, origH - 1 - cornerInsetY) } catch (_: Exception) { Color.BLACK }
                     val p = Paint().apply { color = brColor }
                     canvas.drawRect((dstX + origW).toFloat(), (dstY + origH).toFloat(), squareDim.toFloat(), squareDim.toFloat(), p)
                 }

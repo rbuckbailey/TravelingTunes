@@ -2883,6 +2883,39 @@ private fun ArtSettingsContent(
                             modifier = Modifier.width(64.dp)
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
+                        text = "Stretch Sample Width: ${displaySettings.stretchSampleWidth} px",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Slider(
+                            value = displaySettings.stretchSampleWidth.toFloat(),
+                            onValueChange = { value ->
+                                onUpdateDisplaySettings(displaySettings.copy(stretchSampleWidth = value.toInt()))
+                            },
+                            valueRange = 1f..10f,
+                            steps = 8,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedTextField(
+                            value = "${displaySettings.stretchSampleWidth}",
+                            onValueChange = { str ->
+                                val num = str.toIntOrNull()
+                                if (num != null) {
+                                    val clamped = num.coerceIn(1, 10)
+                                    onUpdateDisplaySettings(displaySettings.copy(stretchSampleWidth = clamped))
+                                }
+                            },
+                            label = { Text("px", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier.width(64.dp)
+                        )
+                    }
                 }
             }
         }
