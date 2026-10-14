@@ -3931,7 +3931,7 @@ fun android.graphics.Bitmap.cropToSquare(): android.graphics.Bitmap {
     }
 }
 
-suspend fun loadSongArtwork(context: android.content.Context, song: Song, reqSize: Int = 800): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+suspend fun loadSongArtwork(context: android.content.Context, song: Song, reqSize: Int = 1600): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
     // 0. Prefer downloaded art if any to embedded
     val downloadedFile = com.travelingtunes.app.core.media.AlbumArtDownloader.getDownloadedArtworkFile(context, song.artist, song.album)
     if (downloadedFile != null) {

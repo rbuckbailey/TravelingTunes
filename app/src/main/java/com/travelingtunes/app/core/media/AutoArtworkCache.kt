@@ -82,6 +82,8 @@ object AutoArtworkCache {
         return getAutoArtwork(context, song, panelType, paddingModeStr, safeZoneRatio)
     }
 
+    private const val CACHE_VERSION = "v2"
+
     fun getAutoArtwork(
         context: Context,
         song: Song,
@@ -102,8 +104,9 @@ object AutoArtworkCache {
             else -> ArtCropFillMode.FILL
         }
 
-        val cacheKey = "song_${song.id}_${ratioPercent}_${mode.name}_${panelType.name}"
+        val cacheKey = "song_${CACHE_VERSION}_${song.id}_${ratioPercent}_${mode.name}_${panelType.name}"
         val cacheDir = File(context.cacheDir, "auto_art").apply { mkdirs() }
+        purgeOutdatedCacheFiles(cacheDir)
         val cacheFile = File(cacheDir, "$cacheKey.jpg")
 
         if (cacheFile.exists() && cacheFile.length() > 0L) {
@@ -192,6 +195,16 @@ object AutoArtworkCache {
             val cacheDir = File(context.cacheDir, "auto_art")
             if (cacheDir.exists()) {
                 cacheDir.listFiles()?.forEach { it.delete() }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun purgeOutdatedCacheFiles(cacheDir: File) {
+        try {
+            cacheDir.listFiles()?.forEach { file ->
+                if (file.isFile && !file.name.contains("_${CACHE_VERSION}_")) {
+                    file.delete()
+                }
             }
         } catch (_: Exception) {}
     }
