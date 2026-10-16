@@ -177,27 +177,36 @@ class MainActivity : ComponentActivity() {
             }
 
             if (showPriorCrashDialog) {
-                val crashText = remember { CrashLogManager.getLatestCrashLogText(localContext) }
+                val crashText = remember { CrashLogManager.getLatestCrashLogText(localContext) ?: "" }
+                val isPlaybackError = crashText.contains("Playback Error")
+                val dialogTitle = if (isPlaybackError) "Prior Playback Error Detected" else "Prior App Crash Detected"
+                val dialogMessage = if (isPlaybackError) {
+                    "TravelingTunes detected a playback error during a previous session. Would you like to share the error log to help diagnose and fix the issue?"
+                } else {
+                    "TravelingTunes detected an error during a previous session. Would you like to share the crash log to help diagnose the issue?"
+                }
+                val buttonLabel = if (isPlaybackError) "Share Playback Error Log" else "Share Crash Log"
+
                 AlertDialog(
                     onDismissRequest = {
                         CrashLogManager.clearCrashLogs(localContext)
                         showPriorCrashDialog = false
                     },
-                    title = { Text("Prior App Crash Detected", fontWeight = FontWeight.Bold) },
+                    title = { Text(dialogTitle, fontWeight = FontWeight.Bold) },
                     text = {
-                        Text("TravelingTunes detected an error during a previous session. Would you like to share the crash log to help diagnose the issue?")
+                        Text(dialogMessage)
                     },
                     confirmButton = {
                         Button(
                             onClick = {
-                                if (!crashText.isNullOrBlank()) {
+                                if (crashText.isNotBlank()) {
                                     CrashLogManager.shareCrashLog(localContext, crashText)
                                 }
                                 CrashLogManager.clearCrashLogs(localContext)
                                 showPriorCrashDialog = false
                             }
                         ) {
-                            Text("Share Crash Log")
+                            Text(buttonLabel)
                         }
                     },
                     dismissButton = {
@@ -214,6 +223,12 @@ class MainActivity : ComponentActivity() {
             }
             val displaySettings by settingsDataStore.displaySettingsFlow.collectAsState(initial = com.travelingtunes.app.core.model.DisplaySettings())
             val themeSettings by settingsDataStore.themeSettingsFlow.collectAsState(initial = com.travelingtunes.app.core.model.ThemeSettings())
+
+            LaunchedEffect(Unit) {
+                com.travelingtunes.app.core.theme.AlbumArtColorCache.instance.clear()
+                com.travelingtunes.app.core.media.AutoArtworkCache.clearCache(applicationContext)
+            }
+
             val gestureBindings by settingsDataStore.gestureBindingsFlow.collectAsState(initial = emptyMap())
             val gpsVolumeEnabled by settingsDataStore.gpsVolumeEnabledFlow.collectAsState(initial = false)
             val gpsSensitivity by settingsDataStore.gpsSensitivityFlow.collectAsState(initial = 0.5f)

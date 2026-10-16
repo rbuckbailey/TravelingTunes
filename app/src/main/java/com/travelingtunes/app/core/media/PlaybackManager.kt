@@ -221,11 +221,47 @@ class PlaybackManager(
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             val p = player
             val currentItem = try { p.currentMediaItem } catch (_: Exception) { null }
+            val currentSong = _currentSong.value
+            val posMs = try { p.currentPosition.coerceAtLeast(0L) } catch (_: Exception) { 0L }
+            val durMs = try { p.duration.coerceAtLeast(0L) } catch (_: Exception) { 0L }
+
+            val songInfo = currentSong?.let {
+                "'${it.title}' by '${it.artist}' [Album: '${it.album}', URI: ${it.contentUri}]"
+            } ?: (currentItem?.mediaId ?: "Unknown Song")
+
+            val extraInfo = buildString {
+                appendLine("Playback Error [Code ${error.errorCode}: ${error.errorCodeName}]")
+                appendLine("Song: $songInfo")
+                if (currentItem?.localConfiguration?.uri != null) {
+                    appendLine("URI: ${currentItem.localConfiguration?.uri}")
+                }
+                appendLine("Position: ${posMs}ms / ${durMs}ms")
+            }
+
             android.util.Log.e(
                 "PlaybackManager",
                 "Player error encountered: errorCode=${error.errorCode} (${error.errorCodeName}), message=${error.message}, currentMediaId=${currentItem?.mediaId}, uri=${currentItem?.localConfiguration?.uri}",
                 error
             )
+
+            com.travelingtunes.app.core.crash.CrashLogManager.logException(
+                context = context,
+                throwable = error,
+                threadName = "PlaybackManager/ExoPlayer",
+                extraInfo = extraInfo
+            )
+
+            val isWmaSong = currentSong?.fileName?.lowercase()?.endsWith(".wma") == true ||
+                            currentSong?.contentUri?.toString()?.lowercase()?.contains(".wma") == true ||
+                            currentItem?.localConfiguration?.uri?.toString()?.lowercase()?.contains(".wma") == true
+
+            if (isWmaSong && currentSong != null) {
+                android.util.Log.i("PlaybackManager", "ExoPlayer error on WMA track '${currentSong.title}'. Initiating native WMA MediaPlayer fallback...")
+                if (playWmaFallback(currentSong)) {
+                    return
+                }
+            }
+
             val now = System.currentTimeMillis()
             if (now - lastErrorTimestampMs < 3000L) {
                 consecutiveErrorCount++
@@ -251,6 +287,12 @@ class PlaybackManager(
                     p.prepare()
                     p.play()
                 } catch (e: Exception) {
+                    com.travelingtunes.app.core.crash.CrashLogManager.logException(
+                        context = context,
+                        throwable = e,
+                        threadName = "PlaybackManager/ExoPlayer",
+                        extraInfo = "Failed during playback recovery / seek to next item: ${e.message}"
+                    )
                     isPlayerInErrorState = true
                 }
             } else {
@@ -722,7 +764,46 @@ class PlaybackManager(
         }
     }
 
+    private var wmaPlayer: WmaAudioPlayer? = null
+
+    private fun stopWmaPlayer() {
+        try {
+            wmaPlayer?.stop()
+        } catch (_: Exception) {}
+        wmaPlayer = null
+    }
+
+    private fun playWmaFallback(song: Song): Boolean {
+        stopWmaPlayer()
+        val fallbackPlayer = WmaAudioPlayer(
+            context = context,
+            onCompletionListener = {
+                android.util.Log.i("PlaybackManager", "WMA fallback song completed")
+                _isPlaying.value = false
+                if (_repeatMode.value == RepeatMode.SONG) {
+                    _currentSong.value?.let { playWmaFallback(it) }
+                } else {
+                    next()
+                }
+            },
+            onErrorListener = { err ->
+                android.util.Log.e("PlaybackManager", "WMA fallback error: ${err.message}", err)
+                _isPlaying.value = false
+            }
+        )
+        wmaPlayer = fallbackPlayer
+        val ok = fallbackPlayer.play(song.contentUri)
+        if (ok) {
+            _currentSong.value = song
+            _isPlaying.value = true
+            _durationMs.value = fallbackPlayer.durationMs
+            _actionHudText.value = "Playing ${song.title}"
+        }
+        return ok
+    }
+
     fun playSongAtIndex(index: Int) {
+        stopWmaPlayer()
         val playlist = _currentPlaylist.value
         android.util.Log.d("PlaybackManager", "playSongAtIndex: index=$index, playlistSize=${playlist.size}")
         if (index in playlist.indices) {
@@ -741,7 +822,16 @@ class PlaybackManager(
 
     fun togglePlayPause() {
         android.util.Log.d("PlaybackManager", "togglePlayPause called, currently isPlaying=${player.isPlaying}, state=${player.playbackState}")
-        if (player.isPlaying) {
+        if (wmaPlayer != null) {
+            val wp = wmaPlayer
+            if (wp != null && wp.isPlaying) {
+                wp.pause()
+                _isPlaying.value = false
+            } else if (wp != null) {
+                wp.resume()
+                _isPlaying.value = true
+            }
+        } else if (player.isPlaying) {
             player.pause()
         } else {
             MusicPlaybackService.startService(context)
@@ -759,17 +849,29 @@ class PlaybackManager(
 
     fun play() {
         android.util.Log.d("PlaybackManager", "play called, current state=${player.playbackState}")
-        MusicPlaybackService.startService(context)
-        ensurePlayerReadyForPlayback()
-        if (player.playbackState == Player.STATE_IDLE) {
-            player.prepare()
+        if (wmaPlayer != null) {
+            val wp = wmaPlayer
+            if (wp != null && !wp.isPlaying) {
+                wp.resume()
+                _isPlaying.value = true
+            }
+        } else {
+            MusicPlaybackService.startService(context)
+            ensurePlayerReadyForPlayback()
+            if (player.playbackState == Player.STATE_IDLE) {
+                player.prepare()
+            }
+            player.play()
         }
-        player.play()
         persistCurrentPlaybackState()
     }
 
     fun pause() {
         android.util.Log.d("PlaybackManager", "pause called")
+        if (wmaPlayer != null) {
+            wmaPlayer?.pause()
+            _isPlaying.value = false
+        }
         player.pause()
         persistCurrentPlaybackState()
     }
@@ -871,7 +973,11 @@ class PlaybackManager(
             isContinuousSeeking = false
             val finalPos = _currentPositionMs.value
             try {
-                player.seekTo(finalPos)
+                if (wmaPlayer != null) {
+                    wmaPlayer?.seekTo(finalPos)
+                } else {
+                    player.seekTo(finalPos)
+                }
             } catch (ignored: Exception) {}
         }
     }

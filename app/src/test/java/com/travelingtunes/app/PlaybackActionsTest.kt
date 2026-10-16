@@ -792,4 +792,24 @@ class PlaybackActionsTest {
             org.junit.Assert.assertTrue("Group repeat mode $mode must be preserved when ExoPlayer reports REPEAT_MODE_ALL", isAlreadyGroupMode)
         }
     }
+
+    @Test
+    fun testWmaSongToMediaItemMimeType() {
+        val mockUri = Mockito.mock(android.net.Uri::class.java)
+        Mockito.`when`(mockUri.toString()).thenReturn("content://media/external/audio/media/100.wma")
+
+        val wmaSong = Song(
+            id = 100L,
+            title = "Track in WMA",
+            artist = "Artist",
+            album = "Album",
+            albumId = 1L,
+            durationMs = 200000L,
+            contentUri = mockUri,
+            fileName = "song_track.wma"
+        )
+
+        val mediaItem = com.travelingtunes.app.core.media.songToMediaItem(wmaSong)
+        assertEquals("audio/x-ms-wma", mediaItem.localConfiguration?.mimeType)
+    }
 }

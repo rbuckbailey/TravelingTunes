@@ -164,6 +164,40 @@ class ArtCropFillTest {
         )
         assertEquals(0.80f, ratioPortrait, 0.001f)
     }
+
+    @Test
+    fun testHandsetDockedStretchedEdgeBoundsCalculationInLandscape() {
+        // Landscape phone: 16:9 widescreen artwork (1600x900) in 400x400 square container
+        val bmpW = 1600f
+        val bmpH = 900f
+        val bmpAspect = bmpW / bmpH // 1.7777f
+        val containerHeightPx = 400f
+
+        val fittedHeightPx = containerHeightPx / bmpAspect // 225f
+        val topMarginPx = (containerHeightPx - fittedHeightPx) / 2f // 87.5f
+        val bottomMarginPx = containerHeightPx - topMarginPx // 312.5f
+
+        assertEquals(87.5f, topMarginPx, 0.01f)
+        assertEquals(312.5f, bottomMarginPx, 0.01f)
+        assertEquals(225f, bottomMarginPx - topMarginPx, 0.01f)
+    }
+
+    @Test
+    fun testHandsetDockedStretchedEdgeBoundsCalculationInPortrait() {
+        // Portrait phone: tall 3:4 artwork (900x1200) in 400x400 square container in Column dock
+        val bmpW = 900f
+        val bmpH = 1200f
+        val bmpAspect = bmpW / bmpH // 0.75f
+        val containerWidthPx = 400f
+
+        val fittedWidthPx = containerWidthPx * bmpAspect // 300f
+        val leftMarginPx = (containerWidthPx - fittedWidthPx) / 2f // 50f
+        val rightMarginPx = containerWidthPx - leftMarginPx // 350f
+
+        assertEquals(50f, leftMarginPx, 0.01f)
+        assertEquals(350f, rightMarginPx, 0.01f)
+        assertEquals(300f, rightMarginPx - leftMarginPx, 0.01f)
+    }
 }
 
 

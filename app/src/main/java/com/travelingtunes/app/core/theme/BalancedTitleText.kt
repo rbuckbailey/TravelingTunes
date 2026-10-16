@@ -1,18 +1,35 @@
 package com.travelingtunes.app.core.theme
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
@@ -21,6 +38,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
@@ -53,11 +71,42 @@ fun BalancedTitleText(
     minFontSize: TextUnit = 10.sp,
     enableMarquee: Boolean = false,
     allowFivePercentOneRowFit: Boolean = true,
+    dropShadow: Boolean = false,
+    shadowBlur: Float = 6.0f,
+    shadowAlpha: Float = 0.60f,
+    shadowColorInt: Int = 0, // 0 = Auto
+    solidShadow: Boolean = false,
+    solidShadowBlur: Float = 10.0f,
+    solidShadowAlpha: Float = 0.50f,
+    solidShadowColorInt: Int = 0, // 0 = Auto
+    solidShadowSize: Float = 10.0f,
+    strokeText: Boolean = false,
+    strokeThickness: Float = 3.0f,
+    strokeColorInt: Int = 0, // 0 = Auto
+    strokePlacement: String = "OUTER", // "INNER", "MIDDLE", "OUTER"
+    strokeCorner: String = "ROUNDED", // "ROUNDED", "HARD"
     style: TextStyle = LocalTextStyle.current,
 ) {
     BoxWithConstraints(modifier = modifier) {
         val density = LocalDensity.current
         val textMeasurer = rememberTextMeasurer()
+
+        val mainTextColor = if (color != Color.Unspecified) color else style.color
+        val textLum = 0.2126f * mainTextColor.red + 0.7152f * mainTextColor.green + 0.0722f * mainTextColor.blue
+        val autoAccentColor = if (textLum < 0.5f) Color.White else Color.Black
+
+        val resolvedShadowColor = if (shadowColorInt == 0) autoAccentColor else Color(shadowColorInt)
+        val resolvedSolidColor = if (solidShadowColorInt == 0) autoAccentColor else Color(solidShadowColorInt)
+        val resolvedStrokeColor = if (strokeColorInt == 0) autoAccentColor else Color(strokeColorInt)
+
+        val textShadow = if (dropShadow) {
+            val blurPx = with(density) { shadowBlur.coerceAtLeast(0f).dp.toPx() }
+            androidx.compose.ui.graphics.Shadow(
+                color = resolvedShadowColor.copy(alpha = shadowAlpha.coerceIn(0f, 1f)),
+                offset = androidx.compose.ui.geometry.Offset.Zero,
+                blurRadius = blurPx
+            )
+        } else null
 
         val availableWidthPx = if (this.constraints.hasBoundedWidth) this.constraints.maxWidth.toFloat() else with(density) { this@BoxWithConstraints.maxWidth.toPx() }
         val availableHeightPx = if (this.constraints.hasBoundedHeight) this.constraints.maxHeight.toFloat() else with(density) { this@BoxWithConstraints.maxHeight.toPx() }
@@ -82,6 +131,7 @@ fun BalancedTitleText(
                 textDecoration = textDecoration,
                 textAlign = textAlign,
                 lineBreak = LineBreak.Heading,
+                shadow = textShadow,
             )
         )
 
@@ -240,24 +290,229 @@ fun BalancedTitleText(
             (calculatedFontSize.value * 1.35f).sp
         }
 
-        val marqueeModifier = if (enableMarquee) Modifier.basicMarquee() else Modifier
-
-        Text(
-            text = text,
+        val finalStyle = effectiveTextStyle.copy(
             fontSize = calculatedFontSize,
-            lineHeight = finalLineHeight,
-            fontFamily = fontFamily,
-            color = color,
-            fontWeight = fontWeight,
-            fontStyle = fontStyle,
-            textDecoration = textDecoration,
-            textAlign = textAlign,
-            maxLines = targetMaxLines,
-            overflow = TextOverflow.Clip,
-            style = effectiveTextStyle,
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(marqueeModifier),
+            lineHeight = finalLineHeight
         )
+
+        val textLayoutResult = remember(
+            text,
+            calculatedFontSize,
+            finalLineHeight,
+            targetMaxLines,
+            availableWidthInt,
+            finalStyle,
+            enableMarquee
+        ) {
+            val maxConstraintWidth = if (enableMarquee) Constraints.Infinity else availableWidthInt.coerceAtLeast(1)
+            textMeasurer.measure(
+                text = text,
+                style = finalStyle,
+                constraints = Constraints(
+                    minWidth = availableWidthInt.coerceAtLeast(1),
+                    maxWidth = maxConstraintWidth
+                ),
+                maxLines = targetMaxLines,
+                softWrap = !enableMarquee
+            )
+        }
+
+        var actualTextLayout by remember(text, calculatedFontSize, textAlign) { mutableStateOf<TextLayoutResult?>(null) }
+
+        val solidShadowModifier = if (solidShadow && text.isNotBlank()) {
+            val blurPx = with(density) { solidShadowBlur.coerceAtLeast(0f).dp.toPx() }
+            val alphaColor = resolvedSolidColor.copy(alpha = solidShadowAlpha.coerceIn(0f, 1f))
+            val padX = with(density) { solidShadowSize.coerceAtLeast(2f).dp.toPx() }
+            val padY = with(density) { (solidShadowSize * 0.40f).coerceAtLeast(2f).dp.toPx() }
+
+            Modifier.drawBehind {
+                val layoutToUse = actualTextLayout ?: textLayoutResult
+                if (layoutToUse != null && layoutToUse.lineCount > 0) {
+                    val lineCount = layoutToUse.lineCount
+                    for (i in 0 until lineCount) {
+                        val lineLeft = layoutToUse.getLineLeft(i)
+                        val lineRight = layoutToUse.getLineRight(i)
+                        val lineTop = layoutToUse.getLineTop(i)
+                        val lineBottom = layoutToUse.getLineBottom(i)
+
+                        if (lineRight > lineLeft) {
+                            val rectLeft = (lineLeft - padX).coerceAtLeast(0f)
+                            val rectRight = (lineRight + padX).coerceAtMost(size.width)
+                            val rectTop = lineTop - padY
+                            val rectBottom = lineBottom + padY
+                            val rectWidth = rectRight - rectLeft
+                            val rectHeight = rectBottom - rectTop
+
+                            if (rectWidth > 0f && rectHeight > 0f) {
+                                val cornerRadiusPx = (rectHeight * 0.45f).coerceIn(
+                                    with(density) { 14.dp.toPx() },
+                                    with(density) { 28.dp.toPx() }
+                                )
+
+                                if (blurPx > 0f) {
+                                    val frameworkPaint = androidx.compose.ui.graphics.Paint().asFrameworkPaint().apply {
+                                        isAntiAlias = true
+                                        this.color = alphaColor.toArgb()
+                                        maskFilter = android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                                    }
+                                    drawIntoCanvas { canvas ->
+                                        canvas.nativeCanvas.drawRoundRect(
+                                            rectLeft,
+                                            rectTop,
+                                            rectRight,
+                                            rectBottom,
+                                            cornerRadiusPx,
+                                            cornerRadiusPx,
+                                            frameworkPaint
+                                        )
+                                    }
+                                } else {
+                                    drawRoundRect(
+                                        color = alphaColor,
+                                        topLeft = androidx.compose.ui.geometry.Offset(rectLeft, rectTop),
+                                        size = androidx.compose.ui.geometry.Size(rectWidth, rectHeight),
+                                        cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else Modifier
+
+        val strokeWidthPx = with(density) { strokeThickness.coerceAtLeast(1f).dp.toPx() }
+
+        val isStrokeActive = strokeText && strokeWidthPx > 0f
+
+        val marqueeModifier = if (enableMarquee) Modifier.basicMarquee() else Modifier
+        val combinedModifier = Modifier
+            .fillMaxWidth()
+            .then(solidShadowModifier)
+            .then(marqueeModifier)
+
+        if (isStrokeActive) {
+            val placement = strokePlacement.uppercase()
+            val fontFamilyResolver = LocalFontFamilyResolver.current
+
+            LaunchedEffect(textLayoutResult) {
+                actualTextLayout = textLayoutResult
+            }
+
+            val typeface = remember(fontFamilyResolver, fontFamily, fontWeight, fontStyle) {
+                try {
+                    fontFamilyResolver.resolve(
+                        fontFamily = fontFamily,
+                        fontWeight = fontWeight ?: FontWeight.Normal,
+                        fontStyle = fontStyle ?: FontStyle.Normal,
+                        fontSynthesis = FontSynthesis.All
+                    ).value as? android.graphics.Typeface
+                } catch (_: Exception) {
+                    null
+                } ?: android.graphics.Typeface.DEFAULT
+            }
+
+            val unifiedPath = remember(
+                text,
+                calculatedFontSize,
+                typeface,
+                textLayoutResult,
+                density
+            ) {
+                val path = android.graphics.Path()
+                if (text.isNotBlank() && textLayoutResult.lineCount > 0) {
+                    val nativePaint = android.text.TextPaint().apply {
+                        isAntiAlias = true
+                        this.textSize = with(density) { calculatedFontSize.toPx() }
+                        this.typeface = typeface
+                    }
+
+                    for (i in 0 until textLayoutResult.lineCount) {
+                        val lineStart = textLayoutResult.getLineStart(i)
+                        val lineEnd = textLayoutResult.getLineEnd(i)
+                        if (lineStart < lineEnd) {
+                            val lineLeft = textLayoutResult.getLineLeft(i)
+                            val lineBaseline = textLayoutResult.getLineBaseline(i)
+                            val lineText = text.substring(lineStart, lineEnd)
+
+                            val linePath = android.graphics.Path()
+                            nativePaint.getTextPath(lineText, 0, lineText.length, lineLeft, lineBaseline, linePath)
+                            path.op(linePath, android.graphics.Path.Op.UNION)
+                        }
+                    }
+                }
+                path
+            }
+
+            val layoutHeightDp = with(density) { textLayoutResult.size.height.toDp() }
+
+            Canvas(
+                modifier = combinedModifier.height(layoutHeightDp)
+            ) {
+                drawIntoCanvas { canvas ->
+                    val nativeCanvas = canvas.nativeCanvas
+
+                    val fillPaint = android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        this.style = android.graphics.Paint.Style.FILL
+                        this.color = mainTextColor.toArgb()
+                    }
+
+                    val strokePaint = android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        this.style = android.graphics.Paint.Style.STROKE
+                        this.color = resolvedStrokeColor.toArgb()
+                        strokeJoin = if (strokeCorner.equals("HARD", ignoreCase = true)) {
+                            android.graphics.Paint.Join.MITER
+                        } else {
+                            android.graphics.Paint.Join.ROUND
+                        }
+                        strokeCap = if (strokeCorner.equals("HARD", ignoreCase = true)) {
+                            android.graphics.Paint.Cap.SQUARE
+                        } else {
+                            android.graphics.Paint.Cap.ROUND
+                        }
+                    }
+
+                    when (placement) {
+                        "INNER" -> {
+                            nativeCanvas.drawPath(unifiedPath, fillPaint)
+                            nativeCanvas.save()
+                            nativeCanvas.clipPath(unifiedPath)
+                            strokePaint.strokeWidth = strokeWidthPx * 2f
+                            nativeCanvas.drawPath(unifiedPath, strokePaint)
+                            nativeCanvas.restore()
+                        }
+                        "MIDDLE" -> {
+                            strokePaint.strokeWidth = strokeWidthPx
+                            nativeCanvas.drawPath(unifiedPath, fillPaint)
+                            nativeCanvas.drawPath(unifiedPath, strokePaint)
+                        }
+                        else -> { // "OUTER"
+                            strokePaint.strokeWidth = strokeWidthPx * 2f
+                            nativeCanvas.drawPath(unifiedPath, strokePaint)
+                            nativeCanvas.drawPath(unifiedPath, fillPaint)
+                        }
+                    }
+                }
+            }
+        } else {
+            Text(
+                text = text,
+                fontSize = calculatedFontSize,
+                lineHeight = finalLineHeight,
+                fontFamily = fontFamily,
+                color = color,
+                fontWeight = fontWeight,
+                fontStyle = fontStyle,
+                textDecoration = textDecoration,
+                textAlign = textAlign,
+                maxLines = targetMaxLines,
+                overflow = TextOverflow.Clip,
+                onTextLayout = { actualTextLayout = it },
+                style = effectiveTextStyle,
+                modifier = combinedModifier
+            )
+        }
     }
 }

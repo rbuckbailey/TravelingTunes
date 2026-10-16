@@ -42,8 +42,8 @@ object AlbumArtColorExtractor {
             return@withContext ColorTheme.MATCH_ALBUM_ART
         }
 
-        // Maximized Edge Match Priority: Primary edge swatch is the background color
-        val primaryBgSwatch = edgeSwatches.firstOrNull() ?: palette.dominantSwatch ?: allSwatches.firstOrNull()
+        // Unified Theme Background Selection: Dominant palette swatch from overall album artwork
+        val primaryBgSwatch = palette.dominantSwatch ?: allSwatches.firstOrNull() ?: edgeSwatches.firstOrNull()
         val bgInt = (primaryBgSwatch?.rgb ?: android.graphics.Color.BLACK) or 0xFF000000.toInt()
 
         val bgHsl = FloatArray(3)
@@ -65,7 +65,7 @@ object AlbumArtColorExtractor {
 
         val matchedSwatchesInts = (preferredTextSwatches + allSwatches).map { it.rgb }.distinct()
 
-        // Score text candidates favoring complementary hue (180° opposite on color wheel) and high contrast/distance
+        // Score text candidates favoring complementary hue and high contrast/distance
         val scoredCandidates = textCandidates.map { swatch ->
             val candInt = swatch.rgb or 0xFF000000.toInt()
             val candHsl = FloatArray(3)
@@ -93,14 +93,10 @@ object AlbumArtColorExtractor {
         } else {
             val bestFallback = scoredCandidates.firstOrNull()
             if (bestFallback != null) {
-                improveContrastHsl(bestFallback.first.rgb or 0xFF000000.toInt(), bgInt, targetContrast = 4.5)
+                val candidateColor = bestFallback.first.rgb or 0xFF000000.toInt()
+                improveContrastHsl(candidateColor, bgInt, targetContrast = 4.5)
             } else {
-                // Synthesize complementary foreground color (180° rotated hue)
-                val compHue = (bgHsl[0] + 180f) % 360f
-                val bgLum = ColorUtils.calculateLuminance(bgInt)
-                val isBgDark = bgLum < 0.5
-                val compHsl = floatArrayOf(compHue, 0.75f, if (isBgDark) 0.85f else 0.15f)
-                improveContrastHsl(ColorUtils.HSLToColor(compHsl) or 0xFF000000.toInt(), bgInt, targetContrast = 4.5)
+                if (ColorUtils.calculateLuminance(bgInt) > 0.45) android.graphics.Color.BLACK else android.graphics.Color.WHITE
             }
         }
 
@@ -389,6 +385,9 @@ object AlbumArtColorExtractor {
         val primaryHsl = FloatArray(3)
         ColorUtils.colorToHSL(primaryTextInt, primaryHsl)
 
+        val bgHsl = FloatArray(3)
+        ColorUtils.colorToHSL(bgInt, bgHsl)
+
         // Pass 1: Strict pass requiring bg contrast >= 3.0, LAB dist to primary >= 28.0, and hue diff >= 30 degrees (if saturated)
         for (swatch in candidates) {
             val candInt = swatch.rgb or 0xFF000000.toInt()
@@ -460,26 +459,18 @@ object AlbumArtColorExtractor {
     }
 
     private fun synthesizeSecondaryColor(bgInt: Int, primaryTextInt: Int): Int {
-        val primaryHsl = FloatArray(3)
-        ColorUtils.colorToHSL(primaryTextInt, primaryHsl)
-
         val bgLum = ColorUtils.calculateLuminance(bgInt)
-        val isBgDark = bgLum < 0.5
+        val isBgLight = bgLum > 0.45
 
-        if (primaryHsl[1] >= 0.15f) {
-            primaryHsl[0] = (primaryHsl[0] + 50f) % 360f
-        } else {
-            if (isBgDark) {
-                primaryHsl[2] = (primaryHsl[2] - 0.35f).coerceIn(0.55f, 0.85f)
-            } else {
-                primaryHsl[2] = (primaryHsl[2] + 0.35f).coerceIn(0.15f, 0.45f)
-            }
+        // Blend primary text with black (if light bg) or white (if dark bg) to create a subtle secondary shade
+        val blendTarget = if (isBgLight) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        val darkSecondary = ColorUtils.blendARGB(primaryTextInt, blendTarget, 0.25f)
+
+        if (calculateContrastSafe(darkSecondary, bgInt) >= 3.0) {
+            return darkSecondary
         }
-        val synthesized = ColorUtils.HSLToColor(primaryHsl) or 0xFF000000.toInt()
-        if (calculateContrastSafe(synthesized, bgInt) >= 3.0) {
-            return synthesized
-        }
-        return improveContrastHsl(synthesized, bgInt, targetContrast = 3.0)
+
+        return if (isBgLight) android.graphics.Color.BLACK else android.graphics.Color.WHITE
     }
 
     private fun calculateContrastSafe(foreground: Int, background: Int): Double {

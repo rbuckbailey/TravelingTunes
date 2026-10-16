@@ -256,6 +256,7 @@ fun adjustContrastForBackground(
 
         val rawAdjustedInt = ColorUtils.HSLToColor(hsl)
         val adjustedColorInt = (rawAdjustedInt and 0x00FFFFFF) or -0x1000000
+
         val contrast = calculateWcagContrast(adjustedColorInt, bgInt)
         if (contrast > bestContrast) {
             bestContrast = contrast
@@ -421,23 +422,17 @@ fun adjustSecondaryContrastForBackground(
         }
     }
 
-    // Pass 3: Synthesize a secondary color by rotating hue from primaryColor
-    if (primaryHsl[1] >= 0.15f) {
-        primaryHsl[0] = (primaryHsl[0] + 45f) % 360f
-    } else {
-        val bgLum = calculateLuminance(bgInt)
-        if (bgLum < 0.5) {
-            primaryHsl[2] = (primaryHsl[2] - 0.30f).coerceIn(0.60f, 0.90f)
-        } else {
-            primaryHsl[2] = (primaryHsl[2] + 0.30f).coerceIn(0.10f, 0.40f)
-        }
-    }
-    val synthInt = ColorUtils.HSLToColor(primaryHsl) or -0x1000000
-    if (calculateWcagContrast(synthInt, bgInt) >= minContrastRatio) {
-        return Color(synthInt)
+    // Pass 3: Synthesize a secondary color by blending primary color with black/white
+    val bgLum = calculateLuminance(bgInt)
+    val isBgLight = bgLum > 0.45
+    val blendTarget = if (isBgLight) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+    val blendedSecondaryInt = ColorUtils.blendARGB(primaryInt, blendTarget, 0.30f)
+
+    if (calculateWcagContrast(blendedSecondaryInt, bgInt) >= minContrastRatio) {
+        return Color(blendedSecondaryInt)
     }
 
-    return adjustContrastForBackground(secondaryColor, backgroundColor, matchedSwatches, isMatchedTheme, minContrastRatio)
+    return if (isBgLight) Color.Black else Color.White
 }
 
 fun applySaturationToColor(colorInt: Int, saturation: Float): Int {

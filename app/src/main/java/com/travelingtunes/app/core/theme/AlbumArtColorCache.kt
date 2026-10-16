@@ -28,9 +28,10 @@ class AlbumArtColorCache private constructor() {
 
     companion object {
         val instance = AlbumArtColorCache()
+        private const val CURRENT_CACHE_VERSION = 3
 
         fun makeKey(songId: Long, innerEdge: InnerEdge?, priority: ArtColorPriority): String {
-            return "${songId}_${innerEdge?.name ?: "NONE"}_${priority.name}"
+            return "v${CURRENT_CACHE_VERSION}_${songId}_${innerEdge?.name ?: "NONE"}_${priority.name}"
         }
     }
 
@@ -100,6 +101,7 @@ class AlbumArtColorCache private constructor() {
                 ColorTheme.MATCH_ALBUM_ART
             }
             themeCache.put(key, extracted)
+            themeCache.put(makeKey(song.id, null, priority), extracted)
             inFlightJobs.remove(key)
             extracted
         }

@@ -2134,6 +2134,7 @@ fun PlayerPageContent(
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
                                 stretchFadeEdge = displaySettings.stretchFadeEdge,
                                 isPretreated = (!isDocked && displaySettings.blendPretreatment),
+                                albumArtScale = displaySettings.albumArtScale,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2164,6 +2165,7 @@ fun PlayerPageContent(
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
                                 stretchFadeEdge = displaySettings.stretchFadeEdge,
                                 isPretreated = (!isDocked && displaySettings.blendPretreatment),
+                                albumArtScale = displaySettings.albumArtScale,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2204,6 +2206,7 @@ fun PlayerPageContent(
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
                                 stretchFadeEdge = displaySettings.stretchFadeEdge,
                                 isPretreated = (!isDocked && displaySettings.blendPretreatment),
+                                albumArtScale = displaySettings.albumArtScale,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2234,6 +2237,7 @@ fun PlayerPageContent(
                                 stretchSampleWidth = displaySettings.stretchSampleWidth,
                                 stretchFadeEdge = displaySettings.stretchFadeEdge,
                                 isPretreated = (!isDocked && displaySettings.blendPretreatment),
+                                albumArtScale = displaySettings.albumArtScale,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -2357,6 +2361,20 @@ fun SongLabelsLayout(
                 textAlign = displaySettings.artistAlignment.toComposeAlignment(),
                 minFontSize = minFontSize.sp,
                 enableMarquee = displaySettings.titleScrollLong,
+                dropShadow = displaySettings.titleDropShadow,
+                shadowBlur = displaySettings.titleShadowBlur,
+                shadowAlpha = displaySettings.titleShadowAlpha,
+                shadowColorInt = displaySettings.titleShadowColor,
+                solidShadow = displaySettings.titleSolidShadow,
+                solidShadowBlur = displaySettings.titleSolidShadowBlur,
+                solidShadowAlpha = displaySettings.titleSolidShadowAlpha,
+                solidShadowColorInt = displaySettings.titleSolidShadowColor,
+                solidShadowSize = displaySettings.titleSolidShadowSize,
+                strokeText = displaySettings.titleStrokeText,
+                strokeThickness = displaySettings.titleStrokeThickness,
+                strokeColorInt = displaySettings.titleStrokeColor,
+                strokePlacement = displaySettings.titleStrokePlacement,
+                strokeCorner = displaySettings.titleStrokeCorner,
                 modifier = Modifier.fillMaxWidth()
             )
         },
@@ -2373,6 +2391,20 @@ fun SongLabelsLayout(
                 textAlign = displaySettings.songAlignment.toComposeAlignment(),
                 minFontSize = minFontSize.sp,
                 enableMarquee = displaySettings.titleScrollLong,
+                dropShadow = displaySettings.titleDropShadow,
+                shadowBlur = displaySettings.titleShadowBlur,
+                shadowAlpha = displaySettings.titleShadowAlpha,
+                shadowColorInt = displaySettings.titleShadowColor,
+                solidShadow = displaySettings.titleSolidShadow,
+                solidShadowBlur = displaySettings.titleSolidShadowBlur,
+                solidShadowAlpha = displaySettings.titleSolidShadowAlpha,
+                solidShadowColorInt = displaySettings.titleSolidShadowColor,
+                solidShadowSize = displaySettings.titleSolidShadowSize,
+                strokeText = displaySettings.titleStrokeText,
+                strokeThickness = displaySettings.titleStrokeThickness,
+                strokeColorInt = displaySettings.titleStrokeColor,
+                strokePlacement = displaySettings.titleStrokePlacement,
+                strokeCorner = displaySettings.titleStrokeCorner,
                 modifier = Modifier.fillMaxWidth()
             )
         },
@@ -2389,6 +2421,20 @@ fun SongLabelsLayout(
                 textAlign = displaySettings.albumAlignment.toComposeAlignment(),
                 minFontSize = minFontSize.sp,
                 enableMarquee = displaySettings.titleScrollLong,
+                dropShadow = displaySettings.titleDropShadow,
+                shadowBlur = displaySettings.titleShadowBlur,
+                shadowAlpha = displaySettings.titleShadowAlpha,
+                shadowColorInt = displaySettings.titleShadowColor,
+                solidShadow = displaySettings.titleSolidShadow,
+                solidShadowBlur = displaySettings.titleSolidShadowBlur,
+                solidShadowAlpha = displaySettings.titleSolidShadowAlpha,
+                solidShadowColorInt = displaySettings.titleSolidShadowColor,
+                solidShadowSize = displaySettings.titleSolidShadowSize,
+                strokeText = displaySettings.titleStrokeText,
+                strokeThickness = displaySettings.titleStrokeThickness,
+                strokeColorInt = displaySettings.titleStrokeColor,
+                strokePlacement = displaySettings.titleStrokePlacement,
+                strokeCorner = displaySettings.titleStrokeCorner,
                 modifier = Modifier.fillMaxWidth()
             )
         },
@@ -2996,22 +3042,13 @@ private fun StretchedFittedArtBackground(
             val fittedWidthPx = containerHeightPx * bmpAspect
             val extraWidthPx = containerWidthPx - fittedWidthPx
 
-            val leftMarginPx: Float
-            val rightMarginPx: Float
+            val isStart = imageAlignment == Alignment.TopStart || imageAlignment == Alignment.CenterStart || imageAlignment == Alignment.BottomStart
+            val isEnd = imageAlignment == Alignment.TopEnd || imageAlignment == Alignment.CenterEnd || imageAlignment == Alignment.BottomEnd
 
-            when (imageAlignment) {
-                Alignment.CenterStart -> {
-                    leftMarginPx = 0f
-                    rightMarginPx = extraWidthPx
-                }
-                Alignment.CenterEnd -> {
-                    leftMarginPx = extraWidthPx
-                    rightMarginPx = 0f
-                }
-                else -> {
-                    leftMarginPx = extraWidthPx / 2f
-                    rightMarginPx = extraWidthPx / 2f
-                }
+            val (leftMarginPx, rightMarginPx) = when {
+                isStart -> 0f to extraWidthPx
+                isEnd -> extraWidthPx to 0f
+                else -> (extraWidthPx / 2f) to (extraWidthPx / 2f)
             }
 
             if (leftMarginPx > 0f && leftEdgeBmp != null) {
@@ -3053,22 +3090,13 @@ private fun StretchedFittedArtBackground(
             val fittedHeightPx = containerWidthPx / bmpAspect
             val extraHeightPx = containerHeightPx - fittedHeightPx
 
-            val topMarginPx: Float
-            val bottomMarginPx: Float
+            val isTop = imageAlignment == Alignment.TopStart || imageAlignment == Alignment.TopCenter || imageAlignment == Alignment.TopEnd
+            val isBottom = imageAlignment == Alignment.BottomStart || imageAlignment == Alignment.BottomCenter || imageAlignment == Alignment.BottomEnd
 
-            when (imageAlignment) {
-                Alignment.TopCenter -> {
-                    topMarginPx = 0f
-                    bottomMarginPx = extraHeightPx
-                }
-                Alignment.BottomCenter -> {
-                    topMarginPx = extraHeightPx
-                    bottomMarginPx = 0f
-                }
-                else -> {
-                    topMarginPx = extraHeightPx / 2f
-                    bottomMarginPx = extraHeightPx / 2f
-                }
+            val (topMarginPx, bottomMarginPx) = when {
+                isTop -> 0f to extraHeightPx
+                isBottom -> extraHeightPx to 0f
+                else -> (extraHeightPx / 2f) to (extraHeightPx / 2f)
             }
 
             if (topMarginPx > 0f && topEdgeBmp != null) {
@@ -4549,6 +4577,7 @@ private fun StretchedEdgeBackground(
     stretchSampleWidth: Int = 2,
     stretchFadeEdge: Boolean = false,
     isPretreated: Boolean = false,
+    albumArtScale: ArtScaleOption = ArtScaleOption.FILL_SCREEN,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -4615,16 +4644,184 @@ private fun StretchedEdgeBackground(
     val isVerticalGradient = (dockEdge == DockAdjacentEdge.TOP || dockEdge == DockAdjacentEdge.BOTTOM)
     val isSeamAtStart = (dockEdge == DockAdjacentEdge.LEFT || dockEdge == DockAdjacentEdge.TOP)
 
-    StretchSliceWithGradients(
-        bitmap = edgeBitmap,
-        isVerticalGradient = isVerticalGradient,
-        isSeamAtStart = isSeamAtStart,
-        targetFade = targetFade,
-        targetSat = targetSat,
-        stretchBlendPoint = stretchBlendPoint,
-        stretchBlendDistance = stretchBlendDistance,
-        isPretreated = isPretreated,
-        stretchFadeEdge = stretchFadeEdge,
-        modifier = modifier
-    )
+    BoxWithConstraints(modifier = modifier) {
+        val density = LocalDensity.current
+        val containerWidthPx = with(density) { this@BoxWithConstraints.maxWidth.toPx() }
+        val containerHeightPx = with(density) { this@BoxWithConstraints.maxHeight.toPx() }
+
+        val bmpW = imgBitmap.width.toFloat()
+        val bmpH = imgBitmap.height.toFloat()
+        val bmpAspect = if (bmpH > 0f) bmpW / bmpH else 1.0f
+
+        val isRowDock = (dockEdge == DockAdjacentEdge.LEFT || dockEdge == DockAdjacentEdge.RIGHT)
+
+        val topCornerBmp = remember(edgeBitmap) {
+            try {
+                val androidEdge = edgeBitmap.asAndroidBitmap()
+                if (androidEdge.isRecycled || androidEdge.width <= 0 || androidEdge.height <= 0) null
+                else android.graphics.Bitmap.createBitmap(androidEdge, 0, 0, androidEdge.width, 1).asImageBitmap()
+            } catch (_: Exception) { null }
+        }
+        val bottomCornerBmp = remember(edgeBitmap) {
+            try {
+                val androidEdge = edgeBitmap.asAndroidBitmap()
+                if (androidEdge.isRecycled || androidEdge.width <= 0 || androidEdge.height <= 0) null
+                else android.graphics.Bitmap.createBitmap(androidEdge, 0, androidEdge.height - 1, androidEdge.width, 1).asImageBitmap()
+            } catch (_: Exception) { null }
+        }
+        val leftCornerBmp = remember(edgeBitmap) {
+            try {
+                val androidEdge = edgeBitmap.asAndroidBitmap()
+                if (androidEdge.isRecycled || androidEdge.width <= 0 || androidEdge.height <= 0) null
+                else android.graphics.Bitmap.createBitmap(androidEdge, 0, 0, 1, androidEdge.height).asImageBitmap()
+            } catch (_: Exception) { null }
+        }
+        val rightCornerBmp = remember(edgeBitmap) {
+            try {
+                val androidEdge = edgeBitmap.asAndroidBitmap()
+                if (androidEdge.isRecycled || androidEdge.width <= 0 || androidEdge.height <= 0) null
+                else android.graphics.Bitmap.createBitmap(androidEdge, androidEdge.width - 1, 0, 1, androidEdge.height).asImageBitmap()
+            } catch (_: Exception) { null }
+        }
+
+        if (isRowDock) {
+            val (artTopPx, artBottomPx) = if (albumArtScale == ArtScaleOption.ASPECT_FIT && bmpAspect > 1.0f && containerHeightPx > 0f) {
+                val fittedHeightPx = containerHeightPx / bmpAspect
+                val topMarginPx = (containerHeightPx - fittedHeightPx) / 2f
+                topMarginPx to (containerHeightPx - topMarginPx)
+            } else {
+                0f to containerHeightPx
+            }
+
+            val topMarginDp = with(density) { artTopPx.toDp() }
+            val midHeightDp = with(density) { (artBottomPx - artTopPx).toDp() }
+            val bottomMarginDp = with(density) { (containerHeightPx - artBottomPx).toDp() }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (artTopPx > 0f && topCornerBmp != null) {
+                    StretchSliceWithGradients(
+                        bitmap = topCornerBmp,
+                        isVerticalGradient = isVerticalGradient,
+                        isSeamAtStart = isSeamAtStart,
+                        targetFade = targetFade,
+                        targetSat = targetSat,
+                        stretchBlendPoint = stretchBlendPoint,
+                        stretchBlendDistance = stretchBlendDistance,
+                        isPretreated = isPretreated,
+                        stretchFadeEdge = stretchFadeEdge,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(topMarginDp)
+                            .align(Alignment.TopCenter)
+                    )
+                }
+
+                if (midHeightDp > 0.dp) {
+                    StretchSliceWithGradients(
+                        bitmap = edgeBitmap,
+                        isVerticalGradient = isVerticalGradient,
+                        isSeamAtStart = isSeamAtStart,
+                        targetFade = targetFade,
+                        targetSat = targetSat,
+                        stretchBlendPoint = stretchBlendPoint,
+                        stretchBlendDistance = stretchBlendDistance,
+                        isPretreated = isPretreated,
+                        stretchFadeEdge = stretchFadeEdge,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(midHeightDp)
+                            .align(Alignment.TopCenter)
+                            .padding(top = topMarginDp)
+                    )
+                }
+
+                if (containerHeightPx - artBottomPx > 0f && bottomCornerBmp != null) {
+                    StretchSliceWithGradients(
+                        bitmap = bottomCornerBmp,
+                        isVerticalGradient = isVerticalGradient,
+                        isSeamAtStart = isSeamAtStart,
+                        targetFade = targetFade,
+                        targetSat = targetSat,
+                        stretchBlendPoint = stretchBlendPoint,
+                        stretchBlendDistance = stretchBlendDistance,
+                        isPretreated = isPretreated,
+                        stretchFadeEdge = stretchFadeEdge,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(bottomMarginDp)
+                            .align(Alignment.BottomCenter)
+                    )
+                }
+            }
+        } else {
+            val (artLeftPx, artRightPx) = if (albumArtScale == ArtScaleOption.ASPECT_FIT && bmpAspect < 1.0f && containerWidthPx > 0f) {
+                val fittedWidthPx = containerWidthPx * bmpAspect
+                val leftMarginPx = (containerWidthPx - fittedWidthPx) / 2f
+                leftMarginPx to (containerWidthPx - leftMarginPx)
+            } else {
+                0f to containerWidthPx
+            }
+
+            val leftMarginDp = with(density) { artLeftPx.toDp() }
+            val midWidthDp = with(density) { (artRightPx - artLeftPx).toDp() }
+            val rightMarginDp = with(density) { (containerWidthPx - artRightPx).toDp() }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (artLeftPx > 0f && leftCornerBmp != null) {
+                    StretchSliceWithGradients(
+                        bitmap = leftCornerBmp,
+                        isVerticalGradient = isVerticalGradient,
+                        isSeamAtStart = isSeamAtStart,
+                        targetFade = targetFade,
+                        targetSat = targetSat,
+                        stretchBlendPoint = stretchBlendPoint,
+                        stretchBlendDistance = stretchBlendDistance,
+                        isPretreated = isPretreated,
+                        stretchFadeEdge = stretchFadeEdge,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(leftMarginDp)
+                            .align(Alignment.CenterStart)
+                    )
+                }
+
+                if (midWidthDp > 0.dp) {
+                    StretchSliceWithGradients(
+                        bitmap = edgeBitmap,
+                        isVerticalGradient = isVerticalGradient,
+                        isSeamAtStart = isSeamAtStart,
+                        targetFade = targetFade,
+                        targetSat = targetSat,
+                        stretchBlendPoint = stretchBlendPoint,
+                        stretchBlendDistance = stretchBlendDistance,
+                        isPretreated = isPretreated,
+                        stretchFadeEdge = stretchFadeEdge,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(midWidthDp)
+                            .align(Alignment.CenterStart)
+                            .padding(start = leftMarginDp)
+                    )
+                }
+
+                if (containerWidthPx - artRightPx > 0f && rightCornerBmp != null) {
+                    StretchSliceWithGradients(
+                        bitmap = rightCornerBmp,
+                        isVerticalGradient = isVerticalGradient,
+                        isSeamAtStart = isSeamAtStart,
+                        targetFade = targetFade,
+                        targetSat = targetSat,
+                        stretchBlendPoint = stretchBlendPoint,
+                        stretchBlendDistance = stretchBlendDistance,
+                        isPretreated = isPretreated,
+                        stretchFadeEdge = stretchFadeEdge,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(rightMarginDp)
+                            .align(Alignment.CenterEnd)
+                    )
+                }
+            }
+        }
+    }
 }

@@ -116,4 +116,14 @@ class MusicLibraryTest {
         assertEquals(mockFolderArtUri, song.artworkUri)
         assertEquals("Music/FolderAlbum", song.folderPath)
     }
+
+    @Test
+    fun testAsfExtractorHeaderSniffing() {
+        val asfHeaderGuid = com.travelingtunes.app.core.media.AsfExtractor.ASF_HEADER_GUID
+        assertEquals(16, asfHeaderGuid.size)
+        assertEquals(0x30.toByte(), asfHeaderGuid[0])
+        assertEquals(0x26.toByte(), asfHeaderGuid[1])
+        assertEquals(0xB2.toByte(), asfHeaderGuid[2])
+        assertEquals(0x75.toByte(), asfHeaderGuid[3])
+    }
 }

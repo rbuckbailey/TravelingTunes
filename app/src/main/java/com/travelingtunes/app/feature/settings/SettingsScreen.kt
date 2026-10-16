@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import com.travelingtunes.app.core.database.MusicDatabase
+import com.travelingtunes.app.core.model.ConfigOption
 import com.travelingtunes.app.core.model.EqualizerPreset
 import com.travelingtunes.app.core.model.EqualizerSettings
 import androidx.compose.ui.graphics.Path
@@ -55,8 +56,10 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothSearching
@@ -624,22 +627,51 @@ fun SettingsScreen(
             )
         }
     ) { paddingValues ->
-        if (isWideScreen) {
-            // Adaptive Two-Pane Layout for Wide Screens
-            Row(
+        var settingsSearchQuery by remember { mutableStateOf("") }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+        ) {
+            // Static Global Settings Search Bar at Top of Settings
+            OutlinedTextField(
+                value = settingsSearchQuery,
+                onValueChange = { settingsSearchQuery = it },
+                placeholder = { Text("Search all settings...", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search Settings") },
+                trailingIcon = {
+                    if (settingsSearchQuery.isNotEmpty()) {
+                        IconButton(onClick = { settingsSearchQuery = "" }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Clear Search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-            ) {
-                // Master Submenu List (Left Pane)
-                Column(
-                    modifier = Modifier
-                        .width(300.dp)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+
+            if (settingsSearchQuery.isNotBlank()) {
+                GlobalSettingsSearchResults(
+                    query = settingsSearchQuery,
+                    displaySettings = displaySettings,
+                    settingsDataStore = settingsDataStore
+                )
+            } else if (isWideScreen) {
+                // Adaptive Two-Pane Layout for Wide Screens
+                Row(modifier = Modifier.fillMaxSize()) {
+                    // Master Submenu List (Left Pane)
+                    Column(
+                        modifier = Modifier
+                            .width(300.dp)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                     // Standalone Items on Top (No Category Header Label)
                     standaloneSubmenus.forEach { submenu ->
                         val isSelected = activeSubmenu == submenu
@@ -1092,6 +1124,7 @@ fun SettingsScreen(
                 }
             }
         }
+    }
     }
 
     if (statusToastMessage != null) {
@@ -2574,6 +2607,308 @@ private fun TitlesSettingsContent(
                 label = { Text("Scrolling Marquee", fontWeight = FontWeight.Bold) },
                 modifier = Modifier.weight(1f)
             )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        var isAdvancedExpanded by remember { mutableStateOf(displaySettings.titleAdvancedExpanded) }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            val newExpanded = !isAdvancedExpanded
+                            isAdvancedExpanded = newExpanded
+                            onUpdateDisplaySettings(displaySettings.copy(titleAdvancedExpanded = newExpanded))
+                        }
+                        .padding(vertical = 4.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Advanced Titles Options", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
+                        Text("Drop shadows, solid box shadows, and text stroke outlines", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(
+                        imageVector = if (isAdvancedExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (isAdvancedExpanded) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                if (isAdvancedExpanded) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // 1. Text Drop Shadow (Letter Shadow)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Text Drop Shadow", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Subtle halo shadow directly behind text glyphs & word spaces", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = displaySettings.titleDropShadow,
+                            onCheckedChange = { checked ->
+                                onUpdateDisplaySettings(displaySettings.copy(titleDropShadow = checked))
+                            }
+                        )
+                    }
+
+                    if (displaySettings.titleDropShadow) {
+                        Column(modifier = Modifier.padding(start = 8.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Blur
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Blur Radius", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${displaySettings.titleShadowBlur.toInt()} px", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = displaySettings.titleShadowBlur,
+                                onValueChange = { onUpdateDisplaySettings(displaySettings.copy(titleShadowBlur = it)) },
+                                valueRange = 0f..20f
+                            )
+
+                            // Alpha
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Shadow Opacity", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${(displaySettings.titleShadowAlpha * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = displaySettings.titleShadowAlpha,
+                                onValueChange = { onUpdateDisplaySettings(displaySettings.copy(titleShadowAlpha = it)) },
+                                valueRange = 0.10f..1.0f
+                            )
+
+                            // Color
+                            Text("Shadow Color", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            val shadowColorOptions = listOf(
+                                "Auto" to 0,
+                                "Black" to 0xFF000000.toInt(),
+                                "Charcoal" to 0xFF222222.toInt(),
+                                "White" to 0xFFFFFFFF.toInt(),
+                                "Red" to 0xFFFF0000.toInt(),
+                                "Gold" to 0xFFFFD700.toInt(),
+                                "Blue" to 0xFF1E88E5.toInt()
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                shadowColorOptions.forEach { (label, argb) ->
+                                    val isSelected = displaySettings.titleShadowColor == argb
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { onUpdateDisplaySettings(displaySettings.copy(titleShadowColor = argb)) },
+                                        label = { Text(label, fontSize = 10.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // 2. Solid Shadow (Blurred Rounded Rectangle)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Solid Box Shadow", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Blurred rounded rectangle solid shadow behind title block", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = displaySettings.titleSolidShadow,
+                            onCheckedChange = { checked ->
+                                onUpdateDisplaySettings(displaySettings.copy(titleSolidShadow = checked))
+                            }
+                        )
+                    }
+
+                    if (displaySettings.titleSolidShadow) {
+                        Column(modifier = Modifier.padding(start = 8.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Blur
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Box Blur Radius", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${displaySettings.titleSolidShadowBlur.toInt()} px", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = displaySettings.titleSolidShadowBlur,
+                                onValueChange = { onUpdateDisplaySettings(displaySettings.copy(titleSolidShadowBlur = it)) },
+                                valueRange = 0f..30f
+                            )
+
+                            // Alpha
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Box Opacity", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${(displaySettings.titleSolidShadowAlpha * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = displaySettings.titleSolidShadowAlpha,
+                                onValueChange = { onUpdateDisplaySettings(displaySettings.copy(titleSolidShadowAlpha = it)) },
+                                valueRange = 0.10f..1.0f
+                            )
+
+                            // Color
+                            Text("Box Shadow Color", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            val solidColorOptions = listOf(
+                                "Auto" to 0,
+                                "Black" to 0xFF000000.toInt(),
+                                "Charcoal" to 0xFF222222.toInt(),
+                                "White" to 0xFFFFFFFF.toInt(),
+                                "Red" to 0xFFFF0000.toInt(),
+                                "Gold" to 0xFFFFD700.toInt(),
+                                "Blue" to 0xFF1E88E5.toInt()
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                solidColorOptions.forEach { (label, argb) ->
+                                    val isSelected = displaySettings.titleSolidShadowColor == argb
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { onUpdateDisplaySettings(displaySettings.copy(titleSolidShadowColor = argb)) },
+                                        label = { Text(label, fontSize = 10.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
+                                    )
+                                }
+                            }
+
+                            // Box Size / Padding
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Box Size / Padding", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${displaySettings.titleSolidShadowSize.toInt()} px", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = displaySettings.titleSolidShadowSize,
+                                onValueChange = { onUpdateDisplaySettings(displaySettings.copy(titleSolidShadowSize = it)) },
+                                valueRange = 2f..30f
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // 3. Stroke Text (Outline Titles)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Stroke Text (Outline)", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Outline title text characters with custom stroke width and join styles", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = displaySettings.titleStrokeText,
+                            onCheckedChange = { checked ->
+                                onUpdateDisplaySettings(displaySettings.copy(titleStrokeText = checked))
+                            }
+                        )
+                    }
+
+                    if (displaySettings.titleStrokeText) {
+                        Column(modifier = Modifier.padding(start = 8.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Thickness
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Stroke Thickness", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${displaySettings.titleStrokeThickness.toInt()} px", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = displaySettings.titleStrokeThickness,
+                                onValueChange = { onUpdateDisplaySettings(displaySettings.copy(titleStrokeThickness = it)) },
+                                valueRange = 1f..10f
+                            )
+
+                            // Stroke Color
+                            Text("Stroke Color", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            val strokeColorOptions = listOf(
+                                "Auto" to 0,
+                                "Black" to 0xFF000000.toInt(),
+                                "Charcoal" to 0xFF222222.toInt(),
+                                "White" to 0xFFFFFFFF.toInt(),
+                                "Red" to 0xFFFF0000.toInt(),
+                                "Gold" to 0xFFFFD700.toInt(),
+                                "Blue" to 0xFF1E88E5.toInt()
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                strokeColorOptions.forEach { (label, argb) ->
+                                    val isSelected = displaySettings.titleStrokeColor == argb
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { onUpdateDisplaySettings(displaySettings.copy(titleStrokeColor = argb)) },
+                                        label = { Text(label, fontSize = 10.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
+                                    )
+                                }
+                            }
+
+                            // Placement
+                            Text("Stroke Placement", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("OUTER" to "Outer", "MIDDLE" to "Middle", "INNER" to "Inner").forEach { (key, label) ->
+                                    val isSelected = displaySettings.titleStrokePlacement.equals(key, ignoreCase = true)
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { onUpdateDisplaySettings(displaySettings.copy(titleStrokePlacement = key)) },
+                                        label = { Text(label, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
+                                    )
+                                }
+                            }
+
+                            // Corner Joins
+                            Text("Corner Style", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("ROUNDED" to "Rounded Corners", "HARD" to "Hard Corners").forEach { (key, label) ->
+                                    val isSelected = displaySettings.titleStrokeCorner.equals(key, ignoreCase = true)
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { onUpdateDisplaySettings(displaySettings.copy(titleStrokeCorner = key)) },
+                                        label = { Text(label, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -6518,6 +6853,105 @@ private fun TimingSliderCard(
                     onValueChange(newVal)
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun GlobalSettingsSearchResults(
+    query: String,
+    displaySettings: DisplaySettings,
+    settingsDataStore: SettingsDataStore
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val matchingOptions = remember(query) {
+        val q = query.trim().lowercase()
+        ConfigOption.ALL_OPTIONS.filter { option ->
+            option.title.lowercase().contains(q) ||
+            option.category.lowercase().contains(q) ||
+            (option.targetValue?.lowercase()?.contains(q) == true)
+        }
+    }
+
+    if (matchingOptions.isEmpty()) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize().padding(32.dp)
+        ) {
+            Text("No settings found matching \"$query\"", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+        }
+    } else {
+        val grouped = remember(matchingOptions) { matchingOptions.groupBy { it.category } }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                "Search Results (${matchingOptions.size})",
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = MaterialTheme.colorScheme.primary
+            )
+            grouped.forEach { (category, options) ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(category, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                        HorizontalDivider()
+                        options.forEach { option ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        coroutineScope.launch {
+                                            settingsDataStore.toggleOtherOption("", option.key)
+                                        }
+                                    }
+                                    .padding(vertical = 6.dp, horizontal = 4.dp)
+                            ) {
+                                Text(option.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                if (option.isBooleanToggle) {
+                                    val isChecked = when (option.key) {
+                                        "DISPLAY_titleDropShadow" -> displaySettings.titleDropShadow
+                                        "DISPLAY_titleSolidShadow" -> displaySettings.titleSolidShadow
+                                        "DISPLAY_titleStrokeText" -> displaySettings.titleStrokeText
+                                        "DISPLAY_showAlbumArt" -> displaySettings.showAlbumArt
+                                        "DISPLAY_albumArtColors" -> displaySettings.albumArtColors
+                                        "DISPLAY_stretchArt" -> displaySettings.stretchArt
+                                        "DISPLAY_echoArtEnabled" -> displaySettings.echoArtEnabled
+                                        "DISPLAY_blurArtEnabled" -> displaySettings.blurArtEnabled
+                                        "DISPLAY_adaptiveDockedArt" -> displaySettings.adaptiveDockedArt
+                                        "DISPLAY_volumeAlwaysOn" -> displaySettings.volumeAlwaysOn
+                                        "DISPLAY_showStatusBar" -> displaySettings.showStatusBar
+                                        "DISPLAY_showActions" -> displaySettings.showActions
+                                        "DISPLAY_keepScreenOn" -> displaySettings.keepScreenOn
+                                        "DISPLAY_immersiveMode" -> displaySettings.immersiveMode
+                                        else -> false
+                                    }
+                                    Switch(
+                                        checked = isChecked,
+                                        onCheckedChange = {
+                                            coroutineScope.launch {
+                                                settingsDataStore.toggleOtherOption("", option.key)
+                                            }
+                                        }
+                                    )
+                                } else {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Select", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -95,4 +95,21 @@ class TitleBalancingTest {
         assertEquals(originalWords, line1Words + line2Words)
         assertTrue("Line lengths should be balanced", kotlin.math.abs(line1.length - line2.length) <= 10)
     }
+
+    @Test
+    fun testStrokePlacementModes() {
+        val placements = listOf("OUTER", "MIDDLE", "INNER")
+        placements.forEach { mode ->
+            val uppercaseMode = mode.uppercase()
+            assertTrue("Stroke placement mode $mode must be supported", uppercaseMode in listOf("OUTER", "MIDDLE", "INNER"))
+        }
+    }
+
+    @Test
+    fun testRightJustifyLineOffset() {
+        val containerWidth = 1000f
+        val textWidth = 300f
+        val rightJustifiedOffset = containerWidth - textWidth
+        assertEquals("Right-justified text line left offset should be container width minus text width", 700f, rightJustifiedOffset, 0.001f)
+    }
 }

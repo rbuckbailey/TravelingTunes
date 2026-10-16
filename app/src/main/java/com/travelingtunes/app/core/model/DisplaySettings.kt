@@ -104,6 +104,21 @@ data class DisplaySettings(
     val titleShrinkInPortrait: Boolean = true,
     val titleShrinkLong: Boolean = true,
     val titleScrollLong: Boolean = false,
+    val titleDropShadow: Boolean = false,
+    val titleShadowBlur: Float = 6.0f,
+    val titleShadowAlpha: Float = 0.60f,
+    val titleShadowColor: Int = 0, // 0 = Auto
+    val titleSolidShadow: Boolean = false,
+    val titleSolidShadowBlur: Float = 10.0f,
+    val titleSolidShadowAlpha: Float = 0.50f,
+    val titleSolidShadowColor: Int = 0, // 0 = Auto
+    val titleSolidShadowSize: Float = 10.0f, // Padding size around text bounds
+    val titleStrokeText: Boolean = false,
+    val titleStrokeThickness: Float = 3.0f,
+    val titleStrokeColor: Int = 0, // 0 = Auto
+    val titleStrokePlacement: String = "OUTER",
+    val titleStrokeCorner: String = "ROUNDED",
+    val titleAdvancedExpanded: Boolean = false,
     val showAlbumArt: Boolean = true,
     val albumArtColors: Boolean = true,
     val albumArtScale: ArtScaleOption = ArtScaleOption.FILL_SCREEN,

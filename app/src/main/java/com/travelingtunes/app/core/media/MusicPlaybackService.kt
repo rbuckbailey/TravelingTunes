@@ -247,7 +247,18 @@ class MusicPlaybackService : MediaLibraryService() {
                 sharedPlayer = null
             }
 
-            val newPlayer = ExoPlayer.Builder(context.applicationContext)
+            val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context.applicationContext)
+                .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+                .setEnableDecoderFallback(true)
+
+            val baseExtractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
+                .setConstantBitrateSeekingEnabled(true)
+
+            val extractorsFactory = AsfExtractor.createExtractorsFactory(baseExtractorsFactory)
+
+            val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context.applicationContext, extractorsFactory)
+
+            val newPlayer = ExoPlayer.Builder(context.applicationContext, renderersFactory, mediaSourceFactory)
                 .setLooper(android.os.Looper.getMainLooper())
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -2416,9 +2427,17 @@ fun songToMediaItem(
         })
         .build()
 
-    return MediaItem.Builder()
+    val isWma = song.fileName.lowercase().endsWith(".wma") || song.contentUri.toString().lowercase().endsWith(".wma")
+    val mimeType = if (isWma) "audio/x-ms-wma" else null
+
+    val mediaItemBuilder = MediaItem.Builder()
         .setMediaId(song.id.toString())
         .setUri(song.contentUri)
         .setMediaMetadata(metadata)
-        .build()
+
+    if (mimeType != null) {
+        mediaItemBuilder.setMimeType(mimeType)
+    }
+
+    return mediaItemBuilder.build()
 }

@@ -16,7 +16,7 @@ data class ColorTheme(
         val AUTO_BY_ART = MATCH_ALBUM_ART
         val WHITE_ON_GREY = ColorTheme("White on Grey", Color(0xFFAAAAAA), Color(0xFFFFFFFF), Color(0xFFE0E0E0))
         val GREY_ON_BLACK = ColorTheme("Grey on Black", Color(0xFF000000), Color(0xFFBEBEBE), Color(0xFF888888))
-        val LEAF = ColorTheme("Leaf", Color(0xFFCDF105), Color(0xFF62801D), Color(0xFF4A6214))
+        val LEAF = ColorTheme("Leaf", Color(0xFF2E401A), Color(0xFFE2F0D9), Color(0xFFB5D6A7))
         val OLD_WEST = ColorTheme("Old West", Color(0xFFF1C392), Color(0xFF774427), Color(0xFF58321C))
         val PERIWINKLE_BLUE = ColorTheme("Periwinkle Blue", Color(0xFF625BFF), Color(0xFF9BB2FF), Color(0xFFC2D2FF))
         val LAVENDER = ColorTheme("Lavender", Color(0xFFC3C0FF), Color(0xFFFFFFFF), Color(0xFFE5E3FF))

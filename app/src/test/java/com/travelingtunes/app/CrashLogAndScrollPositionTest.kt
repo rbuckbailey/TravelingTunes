@@ -81,4 +81,26 @@ class CrashLogAndScrollPositionTest {
         assertFalse("Old crash log file (>24h) should be deleted by daily cleanup", oldLogFile.exists())
         assertTrue("Recent crash log file (<24h) should be retained", newLogFile.exists())
     }
+
+    @Test
+    fun testPlaybackErrorLogging() {
+        val playbackError = RuntimeException("Decoder failed for track")
+        CrashLogManager.logException(
+            context = mockContext,
+            throwable = playbackError,
+            threadName = "PlaybackManager/ExoPlayer",
+            extraInfo = "Playback Error [Code 2001: ERROR_CODE_DECODER_INIT_FAILED]\nSong: 'Track 1' by 'Artist A'"
+        )
+
+        val crashDir = File(mockContext.filesDir, "crash_logs")
+        assertTrue(crashDir.exists())
+        val files = crashDir.listFiles()
+        assertNotNull(files)
+        assertTrue(files!!.isNotEmpty())
+
+        val logText = files[0].readText()
+        assertTrue(logText.contains("TravelingTunes Playback Error Log"))
+        assertTrue(logText.contains("Playback Error [Code 2001: ERROR_CODE_DECODER_INIT_FAILED]"))
+        assertTrue(logText.contains("Decoder failed for track"))
+    }
 }

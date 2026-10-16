@@ -1339,6 +1339,29 @@ class GestureAndSettingsTest {
     }
 
     @Test
+    fun testAlbumArtColorExtractorUnifiedBackgroundBetweenDockedAndUndocked() {
+        kotlinx.coroutines.runBlocking {
+            val yellowColor = 0xFFFFD700.toInt()
+            val mockBitmap = Mockito.mock(android.graphics.Bitmap::class.java)
+            Mockito.`when`(mockBitmap.width).thenReturn(100)
+            Mockito.`when`(mockBitmap.height).thenReturn(100)
+            Mockito.`when`(mockBitmap.getPixel(Mockito.anyInt(), Mockito.anyInt())).thenReturn(yellowColor)
+
+            val undockedTheme = com.travelingtunes.app.core.theme.AlbumArtColorExtractor.extractThemeFromBitmap(
+                bitmap = mockBitmap,
+                innerEdge = null
+            )
+            val dockedTheme = com.travelingtunes.app.core.theme.AlbumArtColorExtractor.extractThemeFromBitmap(
+                bitmap = mockBitmap,
+                innerEdge = com.travelingtunes.app.core.theme.InnerEdge.RIGHT
+            )
+
+            assertEquals(undockedTheme.backgroundColor, dockedTheme.backgroundColor)
+            assertEquals(androidx.compose.ui.graphics.Color(yellowColor), dockedTheme.backgroundColor)
+        }
+    }
+
+    @Test
     fun testAlbumArtColorExtractorPrefersBlackEdgeBackgroundOverLighterColor() {
         kotlinx.coroutines.runBlocking {
             val blackColor = 0xFF000000.toInt()
@@ -1380,6 +1403,107 @@ class GestureAndSettingsTest {
             )
             assertEquals(androidx.compose.ui.graphics.Color(darkRed), theme.backgroundColor)
         }
+    }
+
+    @Test
+    fun testAlbumArtColorExtractorAvoidsNeonGreenOnYellowBackground() {
+        kotlinx.coroutines.runBlocking {
+            val yellowBg = 0xFFFFD700.toInt() // Vibrant yellow
+            val mockBitmap = Mockito.mock(android.graphics.Bitmap::class.java)
+            Mockito.`when`(mockBitmap.width).thenReturn(100)
+            Mockito.`when`(mockBitmap.height).thenReturn(100)
+            Mockito.`when`(mockBitmap.getPixel(Mockito.anyInt(), Mockito.anyInt())).thenReturn(yellowBg)
+
+            val theme = com.travelingtunes.app.core.theme.AlbumArtColorExtractor.extractThemeFromBitmap(
+                bitmap = mockBitmap,
+                priority = com.travelingtunes.app.core.model.ArtColorPriority.WHOLE
+            )
+            assertNotNull(theme)
+            assertEquals(androidx.compose.ui.graphics.Color(yellowBg), theme.backgroundColor)
+
+            val textInt = theme.textColor.value.toLong().toInt()
+            val textHsl = FloatArray(3)
+            androidx.core.graphics.ColorUtils.colorToHSL(textInt, textHsl)
+
+            val isNeonGreen = (textHsl[0] in 70f..160f) && (textHsl[1] >= 0.15f)
+            assertFalse("Primary text color on yellow background should not be neon green", isNeonGreen)
+        }
+    }
+
+    @Test
+    fun testAdjustSecondaryContrastAvoidsNeonGreenOnYellowBackground() {
+        val yellowBg = androidx.compose.ui.graphics.Color(0xFFFFD700.toInt())
+        val blackPrimary = androidx.compose.ui.graphics.Color.Black
+        val yellowSecondary = androidx.compose.ui.graphics.Color(0xFFE6C200.toInt())
+
+        val resultSec = com.travelingtunes.app.core.theme.adjustSecondaryContrastForBackground(
+            secondaryColor = yellowSecondary,
+            primaryColor = blackPrimary,
+            backgroundColor = yellowBg,
+            matchedSwatches = listOf(0xFFFFD700.toInt(), 0xFF000000.toInt(), 0xFFFFFFFF.toInt()),
+            isMatchedTheme = true
+        )
+
+        val resultInt = resultSec.value.toLong().toInt()
+        val resultHsl = FloatArray(3)
+        androidx.core.graphics.ColorUtils.colorToHSL(resultInt, resultHsl)
+
+        val isNeonGreen = (resultHsl[0] in 70f..160f) && (resultHsl[1] >= 0.15f)
+        assertFalse("Secondary text color adjusted on yellow background must not be neon green", isNeonGreen)
+    }
+
+    @Test
+    fun testTextDropShadowSettingsAndSerialization() {
+        val display = com.travelingtunes.app.core.model.DisplaySettings(
+            titleDropShadow = true,
+            titleShadowBlur = 8.5f,
+            titleShadowAlpha = 0.75f,
+            titleShadowColor = 0xFF222222.toInt()
+        )
+        val json = SettingsBackupHelper.exportToJson(
+            display = display,
+            theme = ThemeSettings(),
+            bindings = emptyMap(),
+            gpsVolume = false,
+            gpsSens = 1.0f,
+            autoRescan = false
+        )
+
+        assertTrue(json.contains("\"titleDropShadow\": true"))
+        assertTrue(json.contains("\"titleShadowBlur\": 8.5"))
+        assertTrue(json.contains("\"titleShadowAlpha\": 0.75"))
+    }
+
+    @Test
+    fun testSolidShadowStrokeTextAndAutoAccentColors() {
+        val display = com.travelingtunes.app.core.model.DisplaySettings(
+            titleDropShadow = true,
+            titleSolidShadow = true,
+            titleSolidShadowBlur = 12.0f,
+            titleSolidShadowAlpha = 0.40f,
+            titleSolidShadowColor = 0,
+            titleSolidShadowSize = 15.0f,
+            titleStrokeText = true,
+            titleStrokeThickness = 4.0f,
+            titleStrokeColor = 0,
+            titleStrokePlacement = "OUTER",
+            titleStrokeCorner = "ROUNDED"
+        )
+        val json = SettingsBackupHelper.exportToJson(
+            display = display,
+            theme = ThemeSettings(),
+            bindings = emptyMap(),
+            gpsVolume = false,
+            gpsSens = 1.0f,
+            autoRescan = false
+        )
+
+        assertTrue(json.contains("\"titleSolidShadow\": true"))
+        assertTrue(json.contains("\"titleSolidShadowSize\": 15.0"))
+        assertTrue(json.contains("\"titleStrokeText\": true"))
+        assertTrue(json.contains("\"titleStrokeThickness\": 4.0"))
+        assertTrue(json.contains("\"titleStrokePlacement\": \"OUTER\""))
+        assertTrue(json.contains("\"titleStrokeCorner\": \"ROUNDED\""))
     }
 
     @Test

@@ -60,14 +60,18 @@ object CrashLogManager {
             throwable.printStackTrace(PrintWriter(sw))
             val stackTrace = sw.toString()
 
+            val isPlaybackError = throwable is androidx.media3.common.PlaybackException || extraInfo?.contains("Playback Error") == true
+            val logTitle = if (isPlaybackError) "TravelingTunes Playback Error Log" else "TravelingTunes Crash Log"
+
             val displayTimeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
             val logContent = buildString {
                 appendLine("=========================================")
-                appendLine("TravelingTunes Crash Log")
+                appendLine(logTitle)
                 appendLine("Time: ${displayTimeFormat.format(Date())}")
                 appendLine("Thread: $threadName")
                 if (!extraInfo.isNullOrBlank()) {
-                    appendLine("Context Info: $extraInfo")
+                    appendLine("Context Info:")
+                    appendLine(extraInfo)
                 }
                 appendLine("=========================================")
                 appendLine("Exception: ${throwable.javaClass.name}: ${throwable.message}")
@@ -167,14 +171,20 @@ object CrashLogManager {
     }
 
     fun shareCrashLog(context: Context, crashText: String) {
+        val subject = if (crashText.contains("Playback Error")) {
+            "TravelingTunes Playback Error Report"
+        } else {
+            "TravelingTunes Crash Report"
+        }
         val sendIntent = Intent().apply {
             action = Intent.ACTION_SEND
-            putExtra(Intent.EXTRA_SUBJECT, "TravelingTunes Crash Report")
+            putExtra(Intent.EXTRA_SUBJECT, subject)
             putExtra(Intent.EXTRA_TEXT, crashText)
             type = "text/plain"
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val chooserIntent = Intent.createChooser(sendIntent, "Share Crash Log").apply {
+        val chooserTitle = if (crashText.contains("Playback Error")) "Share Playback Error Log" else "Share Crash Log"
+        val chooserIntent = Intent.createChooser(sendIntent, chooserTitle).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(chooserIntent)
