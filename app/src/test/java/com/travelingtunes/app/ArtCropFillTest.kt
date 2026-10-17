@@ -166,6 +166,25 @@ class ArtCropFillTest {
     }
 
     @Test
+    fun testSuggestionDismissalTransitionsToFullScreenRatio() {
+        val settings = com.travelingtunes.app.core.model.DisplaySettings(autoSafeZoneRatio = 0.80f, autoAdaptiveScaling = true)
+
+        val ratioWithSuggestions = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(
+            settings = settings,
+            panelType = AutoPanelType.SMALL_PORTRAIT_MAPS,
+            hasMapsSuggestions = true
+        )
+        assertEquals(0.60f, ratioWithSuggestions, 0.001f)
+
+        val ratioDismissed = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(
+            settings = settings,
+            panelType = AutoPanelType.SMALL_PORTRAIT,
+            hasMapsSuggestions = false
+        )
+        assertEquals(0.80f, ratioDismissed, 0.001f)
+    }
+
+    @Test
     fun testHandsetDockedStretchedEdgeBoundsCalculationInLandscape() {
         // Landscape phone: 16:9 widescreen artwork (1600x900) in 400x400 square container
         val bmpW = 1600f

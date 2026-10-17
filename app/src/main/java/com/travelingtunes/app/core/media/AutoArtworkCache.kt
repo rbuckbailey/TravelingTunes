@@ -91,10 +91,10 @@ object AutoArtworkCache {
         paddingModeStr: String = "FILL",
         safeZoneRatio: Float = 0.60f
     ): Uri? {
-        val ratio = if (panelType == AutoPanelType.FULL_LANDSCAPE) {
-            1.0f
-        } else {
-            safeZoneRatio.coerceIn(0.60f, 0.80f)
+        val ratio = when (panelType) {
+            AutoPanelType.FULL_LANDSCAPE -> 1.0f
+            AutoPanelType.SMALL_PORTRAIT_MAPS -> safeZoneRatio.coerceIn(0.55f, 0.65f)
+            AutoPanelType.SMALL_PORTRAIT -> safeZoneRatio.coerceIn(0.65f, 0.80f)
         }
         val ratioPercent = (ratio * 100).toInt()
         val mode = when (paddingModeStr.uppercase()) {

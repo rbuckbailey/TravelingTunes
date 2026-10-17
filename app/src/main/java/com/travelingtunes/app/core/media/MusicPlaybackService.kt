@@ -86,7 +86,33 @@ class MusicPlaybackService : MediaLibraryService() {
         var activeAutoDisplaySizeHintPx: Int = -1
 
         @Volatile
+        var activeAutoHasMapsSuggestions: Boolean = false
+
+        @Volatile
         var isAutoControllerConnected: Boolean = false
+
+        private var autoDisplayUpdateJob: kotlinx.coroutines.Job? = null
+
+        fun extractHasMapsSuggestions(extras: Bundle?, hints: Bundle?): Boolean {
+            fun checkBundle(b: Bundle?): Boolean? {
+                if (b == null) return null
+                val keys = listOf(
+                    "android.media.extras.EXTRA_HAS_MAPS_SUGGESTIONS",
+                    "has_maps_suggestions",
+                    "travel_suggestions",
+                    "has_travel_suggestions",
+                    "suggestion_active",
+                    "EXTRA_HAS_MAPS_SUGGESTIONS"
+                )
+                for (k in keys) {
+                    if (b.containsKey(k)) {
+                        return try { b.getBoolean(k) } catch (_: Exception) { false }
+                    }
+                }
+                return null
+            }
+            return checkBundle(extras) ?: checkBundle(hints) ?: false
+        }
 
         fun detectAutoPanelTypeFromDisplayManager(context: Context?): AutoPanelType? {
             if (context == null) return null
@@ -118,7 +144,11 @@ class MusicPlaybackService : MediaLibraryService() {
                      display.state == android.view.Display.STATE_ON
                 }
                 if (dashboardDisplay != null) {
-                    return AutoPanelType.SMALL_PORTRAIT
+                    val (w, h) = getDisplaySize(dashboardDisplay)
+                    if (w > 0 && h > 0 && w >= h) {
+                        return AutoPanelType.FULL_LANDSCAPE
+                    }
+                    return if (activeAutoHasMapsSuggestions) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
                 }
 
                 // 2. Check if an active MediaService / full-screen display (/lon or MediaService) exists
@@ -131,14 +161,20 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
                 if (mediaServiceDisplay != null) {
                     val (w, h) = getDisplaySize(mediaServiceDisplay)
-                    return if (w >= h) AutoPanelType.FULL_LANDSCAPE else AutoPanelType.SMALL_PORTRAIT
+                    if (w > 0 && h > 0 && w >= h) {
+                        return AutoPanelType.FULL_LANDSCAPE
+                    }
+                    return if (activeAutoHasMapsSuggestions) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
                 }
 
-                // 3. Fallback: Check any active Gearhead display (ignoring total projection display if portrait dashboard exists)
+                // 3. Fallback: Check any active Gearhead display
                 val activeDisplay = gearheadDisplays.firstOrNull { it.state == android.view.Display.STATE_ON }
                 if (activeDisplay != null) {
                     val (w, h) = getDisplaySize(activeDisplay)
-                    return if (w >= h) AutoPanelType.FULL_LANDSCAPE else AutoPanelType.SMALL_PORTRAIT
+                    if (w > 0 && h > 0 && w >= h) {
+                        return AutoPanelType.FULL_LANDSCAPE
+                    }
+                    return if (activeAutoHasMapsSuggestions) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
                 }
 
                 null
@@ -150,6 +186,9 @@ class MusicPlaybackService : MediaLibraryService() {
         fun updateActiveAutoSessionHints(hints: Bundle?, extras: Bundle?, isAuto: Boolean, context: Context? = null) {
             if (isAuto) {
                 isAutoControllerConnected = true
+                val hasMapsSuggestions = extractHasMapsSuggestions(extras, hints)
+                activeAutoHasMapsSuggestions = hasMapsSuggestions
+
                 val sizeHintPx = when {
                     extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")
                     extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")
@@ -165,36 +204,56 @@ class MusicPlaybackService : MediaLibraryService() {
 
                 val dmType = detectAutoPanelTypeFromDisplayManager(context)
                 val resolvedType = if (sizeHintPx > 0) {
-                    if (sizeHintPx > 320) AutoPanelType.FULL_LANDSCAPE else AutoPanelType.SMALL_PORTRAIT
+                    if (sizeHintPx > 320 && !hasMapsSuggestions) {
+                        AutoPanelType.FULL_LANDSCAPE
+                    } else if (hasMapsSuggestions) {
+                        AutoPanelType.SMALL_PORTRAIT_MAPS
+                    } else {
+                        AutoPanelType.SMALL_PORTRAIT
+                    }
                 } else {
                     dmType ?: ArtCropFillHelper.determineAutoPanelType(
                         extras = extras,
                         connectionHints = hints,
+                        hasMapsSuggestions = hasMapsSuggestions,
                         safeZoneRatio = currentAutoDisplaySettings.autoSafeZoneRatio
                     )
                 }
 
                 val resolvedRatio = if (resolvedType == AutoPanelType.FULL_LANDSCAPE) {
                     1.0f
-                } else {
+                } else if (resolvedType == AutoPanelType.SMALL_PORTRAIT_MAPS || hasMapsSuggestions) {
                     currentAutoDisplaySettings.autoSafeZoneRatio.coerceIn(0.60f, 0.80f)
+                } else {
+                    if (currentAutoDisplaySettings.autoAdaptiveScaling) {
+                        1.0f
+                    } else {
+                        currentAutoDisplaySettings.autoSafeZoneRatio.coerceIn(0.60f, 0.80f)
+                    }
                 }
 
                 val previousType = activeAutoPanelType
                 val previousRatio = activeAutoSafeZoneRatio
+                val previousMapsSuggestions = activeAutoHasMapsSuggestions
 
                 activeAutoPanelType = resolvedType
                 activeAutoSafeZoneRatio = resolvedRatio
 
-                if (previousType != resolvedType || previousRatio != resolvedRatio) {
+                val typeChanged = previousType != resolvedType
+                val ratioChanged = Math.abs(previousRatio - resolvedRatio) > 0.04f
+                val suggestionsChanged = previousMapsSuggestions != hasMapsSuggestions
+
+                if (typeChanged || ratioChanged || suggestionsChanged) {
                     context?.let { AutoArtworkCache.clearCache(it) }
                     artworkBytesCache.evictAll()
                     android.util.Log.i(
                         "AutoDisplayDiag",
-                        "Panel type/ratio changed mid-track ($previousType @ $previousRatio -> $resolvedType @ $resolvedRatio). Refreshing current track artwork..."
+                        "Panel state changed ($previousType @ $previousRatio, maps=$previousMapsSuggestions -> $resolvedType @ $resolvedRatio, maps=$hasMapsSuggestions). Debouncing artwork refresh..."
                     )
                     instance?.let { svc ->
-                        svc.serviceScope.launch(Dispatchers.Main) {
+                        autoDisplayUpdateJob?.cancel()
+                        autoDisplayUpdateJob = svc.serviceScope.launch(Dispatchers.Main) {
+                            kotlinx.coroutines.delay(200)
                             svc.refreshCurrentTrackArtworkForAuto()
                         }
                     }
@@ -202,7 +261,7 @@ class MusicPlaybackService : MediaLibraryService() {
 
                 android.util.Log.d(
                     "AutoDisplayDiag",
-                    "Updated active Auto session hints: sizeHintPx=$sizeHintPx, panelType=$resolvedType (from DM=$dmType), safeZoneRatio=$resolvedRatio"
+                    "Updated active Auto session hints: sizeHintPx=$sizeHintPx, panelType=$resolvedType (from DM=$dmType), safeZoneRatio=$resolvedRatio, hasMapsSuggestions=$hasMapsSuggestions"
                 )
             }
         }
@@ -2062,7 +2121,11 @@ fun processAutoArtworkBytes(
     return try {
         val bmp = com.travelingtunes.app.feature.player.decodeSampledBitmapFromByteArray(bytes, 800, 800) ?: return bytes
         val mode = if (stretchArt) ArtCropFillMode.STRETCH else ArtCropFillMode.FILL
-        val effectiveRatio = if (panelType == AutoPanelType.FULL_LANDSCAPE) 1.0f else safeZoneRatio.coerceIn(0.60f, 0.80f)
+        val effectiveRatio = when (panelType) {
+            AutoPanelType.FULL_LANDSCAPE -> 1.0f
+            AutoPanelType.SMALL_PORTRAIT_MAPS -> safeZoneRatio.coerceIn(0.55f, 0.65f)
+            AutoPanelType.SMALL_PORTRAIT -> safeZoneRatio.coerceIn(0.65f, 0.80f)
+        }
         val canvasBmp = ArtCropFillHelper.processAutoArtworkForPanel(
             original = bmp,
             panelType = panelType,
@@ -2095,7 +2158,11 @@ fun getArtworkBytesForSong(
         ?: ArtCropFillHelper.determineAutoPanelType(
             safeZoneRatio = safeZoneRatio
         )
-    val effectiveRatio = if (effectivePanelType == AutoPanelType.FULL_LANDSCAPE) 1.0f else safeZoneRatio.coerceIn(0.60f, 0.80f)
+    val effectiveRatio = when (effectivePanelType) {
+        AutoPanelType.FULL_LANDSCAPE -> 1.0f
+        AutoPanelType.SMALL_PORTRAIT_MAPS -> safeZoneRatio.coerceIn(0.55f, 0.65f)
+        AutoPanelType.SMALL_PORTRAIT -> safeZoneRatio.coerceIn(0.65f, 0.80f)
+    }
     val cacheKey = song.id xor (effectivePanelType.ordinal.toLong() shl 32)
     val cachedBytes = artworkBytesCache[cacheKey]
     if (cachedBytes != null && cachedBytes.isNotEmpty()) {
@@ -2172,34 +2239,25 @@ fun getEffectiveAutoSafeZoneRatio(
     settings: DisplaySettings = MusicPlaybackService.currentAutoDisplaySettings,
     extras: Bundle? = null,
     connectionHints: Bundle? = null,
-    panelType: AutoPanelType? = null
+    panelType: AutoPanelType? = null,
+    hasMapsSuggestions: Boolean = false
 ): Float {
     if (!settings.autoAdaptiveScaling) {
         return settings.autoSafeZoneRatio
     }
 
-    val sizeHintPx = when {
-        extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")
-        extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")
-        extras?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true -> extras.getInt("EXTRA_MEDIA_ART_SIZE_HINT_PX")
-        connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true -> connectionHints.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")
-        connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true -> connectionHints.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")
-        connectionHints?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true -> connectionHints.getInt("EXTRA_MEDIA_ART_SIZE_HINT_PX")
-        else -> MusicPlaybackService.activeAutoDisplaySizeHintPx
-    }
-
-    if (sizeHintPx > 320) {
-        return 1.0f
-    } else if (sizeHintPx in 1..320) {
-        return settings.autoSafeZoneRatio.coerceIn(0.60f, 0.80f)
-    }
-
     val activeType = panelType ?: MusicPlaybackService.activeAutoPanelType
+    val activeSuggestions = hasMapsSuggestions || MusicPlaybackService.activeAutoHasMapsSuggestions
+
     if (activeType == AutoPanelType.FULL_LANDSCAPE) {
         return 1.0f
     }
 
-    return settings.autoSafeZoneRatio.coerceIn(0.60f, 0.80f)
+    if (activeType == AutoPanelType.SMALL_PORTRAIT_MAPS || activeSuggestions) {
+        return settings.autoSafeZoneRatio.coerceIn(0.55f, 0.65f)
+    }
+
+    return settings.autoSafeZoneRatio.coerceIn(0.65f, 0.80f)
 }
 
 fun grantAutoUriPermissions(context: Context, uri: Uri?) {
@@ -2279,7 +2337,8 @@ fun songToMediaItem(
             settings = MusicPlaybackService.currentAutoDisplaySettings,
             extras = extras,
             connectionHints = connectionHints,
-            panelType = effectivePanelType
+            panelType = effectivePanelType,
+            hasMapsSuggestions = hasMapsSuggestions
         )
 
         val autoArtUri = AutoArtworkCache.getAutoArtwork(
@@ -2369,7 +2428,8 @@ fun songToMediaItem(
             settings = MusicPlaybackService.currentAutoDisplaySettings,
             extras = extras,
             connectionHints = connectionHints,
-            panelType = effectivePanelType
+            panelType = effectivePanelType,
+            hasMapsSuggestions = hasMapsSuggestions
         )
         getArtworkBytesForSong(effectiveContext, song, stretchArt, effectivePanelType, effectiveRatio)
     } else null

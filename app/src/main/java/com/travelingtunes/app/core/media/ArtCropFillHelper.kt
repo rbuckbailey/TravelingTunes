@@ -586,37 +586,36 @@ object ArtCropFillHelper {
         panelType: AutoPanelType,
         mode: ArtCropFillMode = ArtCropFillMode.FILL,
         canvasDim: Int = 800,
-        safeZoneRatio: Float = 0.60f
+        safeZoneRatio: Float = 0.80f
     ): Bitmap {
         return when (panelType) {
             AutoPanelType.FULL_LANDSCAPE -> {
-                // Full-Screen Media Player: Requires artwork scaled to fill the 800x800 square canvas completely (safeZoneRatio = 1.0f)
-                processAutoDashboardCanvas(
-                    original = original,
-                    mode = mode,
-                    canvasDim = canvasDim,
-                    safeZoneRatio = 1.0f,
-                    alignment = ArtAlignmentPosition.CENTER
-                )
+                // Full-Screen Media Player: Displays the whole scaled square artwork directly without letterboxes or crop
+                if (original.width == canvasDim && original.height == canvasDim) {
+                    original
+                } else {
+                    Bitmap.createScaledBitmap(original, canvasDim, canvasDim, true)
+                }
             }
             AutoPanelType.SMALL_PORTRAIT -> {
-                // Portrait-oriented small panel / split dashboard card: safeZoneRatio = 0.60f - 0.80f
+                // Portrait small panel without suggestions: Album art square fits side-to-side (short dimension),
+                // centered with letterboxed filler (STRETCH/BLUR/ECHO/FILL) filling top and bottom margins
                 processAutoDashboardCanvas(
                     original = original,
                     mode = mode,
                     canvasDim = canvasDim,
-                    safeZoneRatio = safeZoneRatio.coerceIn(0.60f, 0.80f),
+                    safeZoneRatio = safeZoneRatio.coerceIn(0.65f, 0.80f),
                     alignment = ArtAlignmentPosition.CENTER
                 )
             }
             AutoPanelType.SMALL_PORTRAIT_MAPS -> {
-                // Portrait-oriented small panel with maps suggestions cutting off top:
-                // Preprocess artwork at safeZoneRatio, bottom-aligned instead of centered
+                // Portrait small panel with suggestions cutting off top:
+                // Preprocess artwork at safeZoneRatio, bottom-aligned so it clears top suggestions cards
                 processAutoDashboardCanvas(
                     original = original,
                     mode = mode,
                     canvasDim = canvasDim,
-                    safeZoneRatio = safeZoneRatio.coerceIn(0.60f, 0.80f),
+                    safeZoneRatio = safeZoneRatio.coerceIn(0.55f, 0.65f),
                     alignment = ArtAlignmentPosition.BOTTOM_CENTER
                 )
             }
