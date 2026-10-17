@@ -2246,7 +2246,9 @@ fun getEffectiveAutoSafeZoneRatio(
         return settings.autoSafeZoneRatio
     }
 
-    val activeType = panelType ?: MusicPlaybackService.activeAutoPanelType
+    val activeType = panelType
+        ?: (if (extras != null || connectionHints != null) ArtCropFillHelper.determineAutoPanelType(extras = extras, connectionHints = connectionHints, safeZoneRatio = settings.autoSafeZoneRatio) else null)
+        ?: MusicPlaybackService.activeAutoPanelType
     val activeSuggestions = hasMapsSuggestions || MusicPlaybackService.activeAutoHasMapsSuggestions
 
     if (activeType == AutoPanelType.FULL_LANDSCAPE) {
@@ -2254,7 +2256,7 @@ fun getEffectiveAutoSafeZoneRatio(
     }
 
     if (activeType == AutoPanelType.SMALL_PORTRAIT_MAPS || activeSuggestions) {
-        return settings.autoSafeZoneRatio.coerceIn(0.55f, 0.65f)
+        return 0.60f
     }
 
     return settings.autoSafeZoneRatio.coerceIn(0.65f, 0.80f)

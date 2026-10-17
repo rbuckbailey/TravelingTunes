@@ -50,7 +50,8 @@ class AlbumArtCache private constructor() {
             for (i in startIndex..endIndex) {
                 val song = playlist[i]
                 if (cache.get(song.id) == null) {
-                    val bmp = loadSongArtwork(context, song, reqSize = 256)
+                    val reqSize = if (i == safeIndex) 1600 else 800
+                    val bmp = loadSongArtwork(context, song, reqSize = reqSize)
                     if (bmp != null) {
                         cache.put(song.id, bmp.asImageBitmap())
                     }

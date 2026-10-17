@@ -2114,12 +2114,24 @@ fun PlayerPageContent(
             0.45f
         }
 
+        val pageSongBitmap = remember(pageSong?.id, pageSong?.artworkUri) {
+            pageSong?.id?.let { AlbumArtCache.instance.get(it) }
+        }
+        val artAspect = remember(pageSongBitmap) {
+            val bmp = pageSongBitmap?.asAndroidBitmap()
+            if (bmp != null && !bmp.isRecycled && bmp.height > 0) {
+                (bmp.width.toFloat() / bmp.height.toFloat()).coerceIn(0.5f, 2.0f)
+            } else {
+                1.0f
+            }
+        }
+
         if (isRow) {
             Row(modifier = Modifier.fillMaxSize()) {
                 val artMod = Modifier
                     .fillMaxHeight()
-                    .widthIn(max = if (isLandscape) screenHeightDp.dp else (screenWidthDp * artFractionX).dp)
-                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                    .widthIn(max = if (isLandscape) (screenHeightDp * 1.5f).dp else (screenWidthDp * artFractionX).dp)
+                    .aspectRatio(artAspect, matchHeightConstraintsFirst = true)
                 if (dockEdge == DockAdjacentEdge.LEFT) {
                     albumArtContainer(artMod)
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -2191,7 +2203,7 @@ fun PlayerPageContent(
                 val artMod = Modifier
                     .fillMaxWidth()
                     .heightIn(max = (screenHeightDp * artFractionY).dp)
-                    .aspectRatio(1f)
+                    .aspectRatio(artAspect)
                 if (dockEdge == DockAdjacentEdge.TOP) {
                     albumArtContainer(artMod)
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -3984,17 +3996,7 @@ fun decodeSampledBitmapFromByteArray(
     }
 }
 
-fun android.graphics.Bitmap.cropToSquare(): android.graphics.Bitmap {
-    if (isRecycled || width == height) return this
-    val size = minOf(width, height)
-    val x = (width - size) / 2
-    val y = (height - size) / 2
-    return try {
-        android.graphics.Bitmap.createBitmap(this, x, y, size, size)
-    } catch (e: Exception) {
-        this
-    }
-}
+
 
 suspend fun loadSongArtwork(context: android.content.Context, song: Song, reqSize: Int = 1600): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
     // 0. Prefer downloaded art if any to embedded
@@ -4047,7 +4049,7 @@ suspend fun loadSongArtwork(context: android.content.Context, song: Song, reqSiz
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         try {
             val bmp = context.contentResolver.loadThumbnail(song.contentUri, Size(reqSize, reqSize), null)
-            if (bmp != null) return@withContext bmp.cropToSquare()
+            if (bmp != null) return@withContext bmp
         } catch (ignored: Exception) {}
     }
 
@@ -4644,184 +4646,16 @@ private fun StretchedEdgeBackground(
     val isVerticalGradient = (dockEdge == DockAdjacentEdge.TOP || dockEdge == DockAdjacentEdge.BOTTOM)
     val isSeamAtStart = (dockEdge == DockAdjacentEdge.LEFT || dockEdge == DockAdjacentEdge.TOP)
 
-    BoxWithConstraints(modifier = modifier) {
-        val density = LocalDensity.current
-        val containerWidthPx = with(density) { this@BoxWithConstraints.maxWidth.toPx() }
-        val containerHeightPx = with(density) { this@BoxWithConstraints.maxHeight.toPx() }
-
-        val bmpW = imgBitmap.width.toFloat()
-        val bmpH = imgBitmap.height.toFloat()
-        val bmpAspect = if (bmpH > 0f) bmpW / bmpH else 1.0f
-
-        val isRowDock = (dockEdge == DockAdjacentEdge.LEFT || dockEdge == DockAdjacentEdge.RIGHT)
-
-        val topCornerBmp = remember(edgeBitmap) {
-            try {
-                val androidEdge = edgeBitmap.asAndroidBitmap()
-                if (androidEdge.isRecycled || androidEdge.width <= 0 || androidEdge.height <= 0) null
-                else android.graphics.Bitmap.createBitmap(androidEdge, 0, 0, androidEdge.width, 1).asImageBitmap()
-            } catch (_: Exception) { null }
-        }
-        val bottomCornerBmp = remember(edgeBitmap) {
-            try {
-                val androidEdge = edgeBitmap.asAndroidBitmap()
-                if (androidEdge.isRecycled || androidEdge.width <= 0 || androidEdge.height <= 0) null
-                else android.graphics.Bitmap.createBitmap(androidEdge, 0, androidEdge.height - 1, androidEdge.width, 1).asImageBitmap()
-            } catch (_: Exception) { null }
-        }
-        val leftCornerBmp = remember(edgeBitmap) {
-            try {
-                val androidEdge = edgeBitmap.asAndroidBitmap()
-                if (androidEdge.isRecycled || androidEdge.width <= 0 || androidEdge.height <= 0) null
-                else android.graphics.Bitmap.createBitmap(androidEdge, 0, 0, 1, androidEdge.height).asImageBitmap()
-            } catch (_: Exception) { null }
-        }
-        val rightCornerBmp = remember(edgeBitmap) {
-            try {
-                val androidEdge = edgeBitmap.asAndroidBitmap()
-                if (androidEdge.isRecycled || androidEdge.width <= 0 || androidEdge.height <= 0) null
-                else android.graphics.Bitmap.createBitmap(androidEdge, androidEdge.width - 1, 0, 1, androidEdge.height).asImageBitmap()
-            } catch (_: Exception) { null }
-        }
-
-        if (isRowDock) {
-            val (artTopPx, artBottomPx) = if (albumArtScale == ArtScaleOption.ASPECT_FIT && bmpAspect > 1.0f && containerHeightPx > 0f) {
-                val fittedHeightPx = containerHeightPx / bmpAspect
-                val topMarginPx = (containerHeightPx - fittedHeightPx) / 2f
-                topMarginPx to (containerHeightPx - topMarginPx)
-            } else {
-                0f to containerHeightPx
-            }
-
-            val topMarginDp = with(density) { artTopPx.toDp() }
-            val midHeightDp = with(density) { (artBottomPx - artTopPx).toDp() }
-            val bottomMarginDp = with(density) { (containerHeightPx - artBottomPx).toDp() }
-
-            Box(modifier = Modifier.fillMaxSize()) {
-                if (artTopPx > 0f && topCornerBmp != null) {
-                    StretchSliceWithGradients(
-                        bitmap = topCornerBmp,
-                        isVerticalGradient = isVerticalGradient,
-                        isSeamAtStart = isSeamAtStart,
-                        targetFade = targetFade,
-                        targetSat = targetSat,
-                        stretchBlendPoint = stretchBlendPoint,
-                        stretchBlendDistance = stretchBlendDistance,
-                        isPretreated = isPretreated,
-                        stretchFadeEdge = stretchFadeEdge,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(topMarginDp)
-                            .align(Alignment.TopCenter)
-                    )
-                }
-
-                if (midHeightDp > 0.dp) {
-                    StretchSliceWithGradients(
-                        bitmap = edgeBitmap,
-                        isVerticalGradient = isVerticalGradient,
-                        isSeamAtStart = isSeamAtStart,
-                        targetFade = targetFade,
-                        targetSat = targetSat,
-                        stretchBlendPoint = stretchBlendPoint,
-                        stretchBlendDistance = stretchBlendDistance,
-                        isPretreated = isPretreated,
-                        stretchFadeEdge = stretchFadeEdge,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(midHeightDp)
-                            .align(Alignment.TopCenter)
-                            .padding(top = topMarginDp)
-                    )
-                }
-
-                if (containerHeightPx - artBottomPx > 0f && bottomCornerBmp != null) {
-                    StretchSliceWithGradients(
-                        bitmap = bottomCornerBmp,
-                        isVerticalGradient = isVerticalGradient,
-                        isSeamAtStart = isSeamAtStart,
-                        targetFade = targetFade,
-                        targetSat = targetSat,
-                        stretchBlendPoint = stretchBlendPoint,
-                        stretchBlendDistance = stretchBlendDistance,
-                        isPretreated = isPretreated,
-                        stretchFadeEdge = stretchFadeEdge,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(bottomMarginDp)
-                            .align(Alignment.BottomCenter)
-                    )
-                }
-            }
-        } else {
-            val (artLeftPx, artRightPx) = if (albumArtScale == ArtScaleOption.ASPECT_FIT && bmpAspect < 1.0f && containerWidthPx > 0f) {
-                val fittedWidthPx = containerWidthPx * bmpAspect
-                val leftMarginPx = (containerWidthPx - fittedWidthPx) / 2f
-                leftMarginPx to (containerWidthPx - leftMarginPx)
-            } else {
-                0f to containerWidthPx
-            }
-
-            val leftMarginDp = with(density) { artLeftPx.toDp() }
-            val midWidthDp = with(density) { (artRightPx - artLeftPx).toDp() }
-            val rightMarginDp = with(density) { (containerWidthPx - artRightPx).toDp() }
-
-            Box(modifier = Modifier.fillMaxSize()) {
-                if (artLeftPx > 0f && leftCornerBmp != null) {
-                    StretchSliceWithGradients(
-                        bitmap = leftCornerBmp,
-                        isVerticalGradient = isVerticalGradient,
-                        isSeamAtStart = isSeamAtStart,
-                        targetFade = targetFade,
-                        targetSat = targetSat,
-                        stretchBlendPoint = stretchBlendPoint,
-                        stretchBlendDistance = stretchBlendDistance,
-                        isPretreated = isPretreated,
-                        stretchFadeEdge = stretchFadeEdge,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(leftMarginDp)
-                            .align(Alignment.CenterStart)
-                    )
-                }
-
-                if (midWidthDp > 0.dp) {
-                    StretchSliceWithGradients(
-                        bitmap = edgeBitmap,
-                        isVerticalGradient = isVerticalGradient,
-                        isSeamAtStart = isSeamAtStart,
-                        targetFade = targetFade,
-                        targetSat = targetSat,
-                        stretchBlendPoint = stretchBlendPoint,
-                        stretchBlendDistance = stretchBlendDistance,
-                        isPretreated = isPretreated,
-                        stretchFadeEdge = stretchFadeEdge,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(midWidthDp)
-                            .align(Alignment.CenterStart)
-                            .padding(start = leftMarginDp)
-                    )
-                }
-
-                if (containerWidthPx - artRightPx > 0f && rightCornerBmp != null) {
-                    StretchSliceWithGradients(
-                        bitmap = rightCornerBmp,
-                        isVerticalGradient = isVerticalGradient,
-                        isSeamAtStart = isSeamAtStart,
-                        targetFade = targetFade,
-                        targetSat = targetSat,
-                        stretchBlendPoint = stretchBlendPoint,
-                        stretchBlendDistance = stretchBlendDistance,
-                        isPretreated = isPretreated,
-                        stretchFadeEdge = stretchFadeEdge,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(rightMarginDp)
-                            .align(Alignment.CenterEnd)
-                    )
-                }
-            }
-        }
-    }
+    StretchSliceWithGradients(
+        bitmap = edgeBitmap,
+        isVerticalGradient = isVerticalGradient,
+        isSeamAtStart = isSeamAtStart,
+        targetFade = targetFade,
+        targetSat = targetSat,
+        stretchBlendPoint = stretchBlendPoint,
+        stretchBlendDistance = stretchBlendDistance,
+        isPretreated = isPretreated,
+        stretchFadeEdge = stretchFadeEdge,
+        modifier = modifier.fillMaxSize()
+    )
 }

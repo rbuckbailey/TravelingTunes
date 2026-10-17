@@ -1059,10 +1059,10 @@ class AlbumArtDownloader(
             val downloadedDir = File(context.filesDir, "downloaded_art")
             val customFile = File(downloadedDir, "art_custom_$hashKey.jpg")
             if (customFile.exists() && customFile.length() > 0L) return customFile
-            val downloadedFile = File(downloadedDir, "art_downloaded_$hashKey.jpg")
-            if (downloadedFile.exists() && downloadedFile.length() > 0L) return downloadedFile
             val origFile = File(downloadedDir, "art_original_$hashKey.jpg")
             if (origFile.exists() && origFile.length() > 0L) return origFile
+            val downloadedFile = File(downloadedDir, "art_downloaded_$hashKey.jpg")
+            if (downloadedFile.exists() && downloadedFile.length() > 0L) return downloadedFile
             return null
         }
     }
