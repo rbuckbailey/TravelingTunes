@@ -37,7 +37,7 @@ object BackgroundTaskGate {
             }
 
             try {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST)
             } catch (_: Exception) {}
 
             try {

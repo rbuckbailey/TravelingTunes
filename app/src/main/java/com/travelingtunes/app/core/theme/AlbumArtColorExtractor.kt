@@ -42,12 +42,43 @@ object AlbumArtColorExtractor {
             return@withContext ColorTheme.MATCH_ALBUM_ART
         }
 
-        // Unified Theme Background Selection: Dominant palette swatch from overall album artwork
-        val primaryBgSwatch = palette.dominantSwatch ?: allSwatches.firstOrNull() ?: edgeSwatches.firstOrNull()
-        val bgInt = (primaryBgSwatch?.rgb ?: android.graphics.Color.BLACK) or 0xFF000000.toInt()
+        // Strictly detect monochrome / grayscale album artwork (saturation < 0.04f or RGB max delta < 10)
+        val topSwatches = (allSwatches.ifEmpty { edgeSwatches }).take(8)
+        val isMonochrome = topSwatches.isNotEmpty() && topSwatches.all { swatch ->
+            val hsl = FloatArray(3)
+            rgbToHsl(swatch.rgb, hsl)
+            val r = (swatch.rgb shr 16) and 0xFF
+            val g = (swatch.rgb shr 8) and 0xFF
+            val b = swatch.rgb and 0xFF
+            val maxDelta = maxOf(r, maxOf(g, b)) - minOf(r, minOf(g, b))
+            hsl[1] < 0.04f || maxDelta < 10
+        }
+
+        // Unified Theme Background Selection: Prefer edge & highest population swatches over accent text swatches
+        val maxPopSwatch = allSwatches.maxByOrNull { it.population }
+        val topEdgeSwatch = edgeSwatches.firstOrNull()
+        val domSwatch = palette.dominantSwatch
+
+        val primaryBgSwatch = when {
+            topEdgeSwatch != null && maxPopSwatch != null && topEdgeSwatch.rgb == maxPopSwatch.rgb -> topEdgeSwatch
+            topEdgeSwatch != null && (maxPopSwatch == null || topEdgeSwatch.population >= maxPopSwatch.population * 0.3f) -> topEdgeSwatch
+            maxPopSwatch != null -> maxPopSwatch
+            domSwatch != null -> domSwatch
+            else -> allSwatches.firstOrNull() ?: edgeSwatches.firstOrNull()
+        }
+        val rawBgInt = (primaryBgSwatch?.rgb ?: android.graphics.Color.BLACK) or 0xFF000000.toInt()
+
+        // Force background color to pure neutral grayscale if artwork is monochrome
+        val bgInt = if (isMonochrome) {
+            val bgLum = calculateLuminancePure(rawBgInt)
+            val grayComponent = (bgLum * 255.0).toInt().coerceIn(0, 255)
+            android.graphics.Color.rgb(grayComponent, grayComponent, grayComponent) or 0xFF000000.toInt()
+        } else {
+            rawBgInt
+        }
 
         val bgHsl = FloatArray(3)
-        ColorUtils.colorToHSL(bgInt, bgHsl)
+        rgbToHsl(bgInt, bgHsl)
         val isBgSaturated = bgHsl[1] >= 0.12f
 
         // Ordered text candidates from palette swatches
@@ -59,21 +90,21 @@ object AlbumArtColorExtractor {
             palette.lightMutedSwatch,
             palette.darkMutedSwatch
         )
-        val textCandidates = (preferredTextSwatches + allSwatches)
+        val textCandidates = (preferredTextSwatches + allSwatches + edgeSwatches)
             .distinctBy { it.rgb }
             .filter { (it.rgb or 0xFF000000.toInt()) != bgInt }
 
-        val matchedSwatchesInts = (preferredTextSwatches + allSwatches).map { it.rgb }.distinct()
+        val matchedSwatchesInts = (preferredTextSwatches + allSwatches + edgeSwatches).map { it.rgb }.distinct()
 
-        // Score text candidates favoring complementary hue and high contrast/distance
+        // Score text candidates favoring complementary hue, color saturation, and high contrast/distance
         val scoredCandidates = textCandidates.map { swatch ->
             val candInt = swatch.rgb or 0xFF000000.toInt()
             val candHsl = FloatArray(3)
-            ColorUtils.colorToHSL(candInt, candHsl)
+            rgbToHsl(candInt, candHsl)
 
             val contrast = calculateContrastSafe(candInt, bgInt)
             val distance = colorDistance(candInt, bgInt)
-            val isCandSaturated = candHsl[1] >= 0.12f
+            val isCandSaturated = candHsl[1] >= 0.10f
 
             val hueDiff = calculateHueDifference(bgHsl[0], candHsl[0])
             val complementaryFactor = if (isBgSaturated && isCandSaturated) {
@@ -82,21 +113,53 @@ object AlbumArtColorExtractor {
                 1.0
             }
 
-            val score = contrast * (distance + 10.0) * complementaryFactor
+            val colorPreferenceBoost = if (isCandSaturated) 2.5 else 1.0
+
+            val score = contrast * (distance + 10.0) * complementaryFactor * colorPreferenceBoost
             Triple(swatch, contrast, score)
         }.sortedByDescending { it.third }
 
-        // Find primary text color: pick top strict contrast or adjust brightness/saturation for best candidate
-        val bestStrict = scoredCandidates.firstOrNull { it.second >= 4.5 }
-        val primaryTextInt = if (bestStrict != null) {
-            bestStrict.first.rgb or 0xFF000000.toInt()
+        // Find primary text color: PREFER a colorful candidate meeting contrast rules (>= 4.5)
+        val bestStrictColor = scoredCandidates.firstOrNull { candidate ->
+            val candHsl = FloatArray(3)
+            rgbToHsl(candidate.first.rgb or 0xFF000000.toInt(), candHsl)
+            candidate.second >= 4.5 && candHsl[1] >= 0.10f
+        }
+
+        val primaryTextInt = if (bestStrictColor != null) {
+            bestStrictColor.first.rgb or 0xFF000000.toInt()
         } else {
-            val bestFallback = scoredCandidates.firstOrNull()
-            if (bestFallback != null) {
-                val candidateColor = bestFallback.first.rgb or 0xFF000000.toInt()
-                improveContrastHsl(candidateColor, bgInt, targetContrast = 4.5)
+            val bestStrict = scoredCandidates.firstOrNull { it.second >= 4.5 }
+            if (bestStrict != null) {
+                bestStrict.first.rgb or 0xFF000000.toInt()
             } else {
-                if (ColorUtils.calculateLuminance(bgInt) > 0.45) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                // Try improving contrast of top colorful candidate before falling back to black/white
+                val topColorCandidate = scoredCandidates.firstOrNull { candidate ->
+                    val candHsl = FloatArray(3)
+                    rgbToHsl(candidate.first.rgb or 0xFF000000.toInt(), candHsl)
+                    candHsl[1] >= 0.10f
+                }
+                if (topColorCandidate != null) {
+                    val candidateColor = topColorCandidate.first.rgb or 0xFF000000.toInt()
+                    val improved = improveContrastHsl(candidateColor, bgInt, targetContrast = 4.5)
+                    if (calculateContrastSafe(improved, bgInt) >= 4.5) {
+                        improved
+                    } else {
+                        val bestFallback = scoredCandidates.firstOrNull()
+                        if (bestFallback != null) {
+                            improveContrastHsl(bestFallback.first.rgb or 0xFF000000.toInt(), bgInt, targetContrast = 4.5)
+                        } else {
+                            if (calculateLuminancePure(bgInt) > 0.45) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                        }
+                    }
+                } else {
+                    val bestFallback = scoredCandidates.firstOrNull()
+                    if (bestFallback != null) {
+                        improveContrastHsl(bestFallback.first.rgb or 0xFF000000.toInt(), bgInt, targetContrast = 4.5)
+                    } else {
+                        if (calculateLuminancePure(bgInt) > 0.45) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                    }
+                }
             }
         }
 
@@ -126,22 +189,29 @@ object AlbumArtColorExtractor {
         if (currentContrast >= targetContrast) return fgInt
 
         val fgHsl = FloatArray(3)
-        ColorUtils.colorToHSL(fgInt, fgHsl)
-        val bgLum = ColorUtils.calculateLuminance(bgInt)
+        rgbToHsl(fgInt, fgHsl)
+        val initialHue = fgHsl[0]
+        val initialSat = fgHsl[1]
+
+        val bgLum = calculateLuminancePure(bgInt)
         val isBgDark = bgLum < 0.5
 
         var bestInt = fgInt
         var bestContrast = currentContrast
 
-        for (step in 1..15) {
+        for (step in 1..20) {
+            val delta = 0.035f * step
+            val candidateHsl = FloatArray(3)
+            candidateHsl[0] = initialHue
+            candidateHsl[1] = if (initialSat > 0.05f) initialSat.coerceIn(0.25f, 1.0f) else initialSat
+
             if (isBgDark) {
-                fgHsl[2] = (fgHsl[2] + 0.05f * step).coerceIn(0.50f, 1.0f)
-                if (fgHsl[1] > 0.05f) fgHsl[1] = (fgHsl[1] * 1.05f).coerceIn(0.15f, 1.0f)
+                candidateHsl[2] = (fgHsl[2] + delta).coerceIn(0.40f, 0.88f)
             } else {
-                fgHsl[2] = (fgHsl[2] - 0.05f * step).coerceIn(0.0f, 0.40f)
+                candidateHsl[2] = (fgHsl[2] - delta).coerceIn(0.12f, 0.50f)
             }
 
-            val adjInt = (ColorUtils.HSLToColor(fgHsl) and 0x00FFFFFF) or 0xFF000000.toInt()
+            val adjInt = (hslToRgb(candidateHsl) and 0x00FFFFFF) or 0xFF000000.toInt()
             val c = calculateContrastSafe(adjInt, bgInt)
             if (c > bestContrast) {
                 bestContrast = c
@@ -151,12 +221,6 @@ object AlbumArtColorExtractor {
             if (c >= targetContrast) {
                 return adjInt
             }
-        }
-
-        if (bestContrast < targetContrast) {
-            val whiteContrast = calculateContrastSafe(android.graphics.Color.WHITE, bgInt)
-            val blackContrast = calculateContrastSafe(android.graphics.Color.BLACK, bgInt)
-            return if (whiteContrast >= blackContrast) android.graphics.Color.WHITE else android.graphics.Color.BLACK
         }
 
         return bestInt
@@ -181,7 +245,7 @@ object AlbumArtColorExtractor {
             val pixelsArray: IntArray? = try {
                 val array = IntArray(width * height)
                 bitmap.getPixels(array, 0, width, 0, 0, width, height)
-                array
+                if (array.all { it == 0 }) null else array
             } catch (_: Throwable) {
                 null
             }
@@ -215,7 +279,15 @@ object AlbumArtColorExtractor {
                 }
             }
 
-            if (innerEdge != null) {
+            if (priority == ArtColorPriority.WHOLE) {
+                val stepWholeX = (width / 25).coerceAtLeast(1)
+                val stepWholeY = (height / 25).coerceAtLeast(1)
+                for (y in 0 until height step stepWholeY) {
+                    for (x in 0 until width step stepWholeX) {
+                        addPixel(x, y, isVerticalEdge = false)
+                    }
+                }
+            } else if (innerEdge != null) {
                 when (innerEdge) {
                     InnerEdge.RIGHT -> {
                         for (y in 0 until height step stepY) {
@@ -280,22 +352,17 @@ object AlbumArtColorExtractor {
                 val clusters = mutableListOf<Palette.Swatch>()
                 val visited = HashSet<Int>()
 
-                val lab1 = DoubleArray(3)
-                val lab2 = DoubleArray(3)
-
                 for (entry in sortedExact) {
                     val exactColor = entry.key
                     if (exactColor in visited) continue
 
                     var totalPopulation = 0
-                    ColorUtils.colorToLAB(exactColor, lab1)
 
                     for (otherEntry in sortedExact) {
                         val otherColor = otherEntry.key
                         if (otherColor in visited) continue
 
-                        ColorUtils.colorToLAB(otherColor, lab2)
-                        if (ColorUtils.distanceEuclidean(lab1, lab2) <= 5.0) {
+                        if (colorDistance(exactColor, otherColor) <= 15.0) {
                             totalPopulation += otherEntry.value
                             visited.add(otherColor)
                         }
@@ -383,74 +450,72 @@ object AlbumArtColorExtractor {
         candidates: List<Palette.Swatch>
     ): Int {
         val primaryHsl = FloatArray(3)
-        ColorUtils.colorToHSL(primaryTextInt, primaryHsl)
+        rgbToHsl(primaryTextInt, primaryHsl)
 
         val bgHsl = FloatArray(3)
-        ColorUtils.colorToHSL(bgInt, bgHsl)
+        rgbToHsl(bgInt, bgHsl)
 
-        // Pass 1: Strict pass requiring bg contrast >= 3.0, LAB dist to primary >= 28.0, and hue diff >= 30 degrees (if saturated)
+        // Pass 1: Strict pass requiring bg contrast >= 3.0, LAB dist to primary >= 28.0, and hue diff >= 25 degrees (if saturated)
         for (swatch in candidates) {
             val candInt = swatch.rgb or 0xFF000000.toInt()
             if (candInt == primaryTextInt) continue
 
-            val contrastToBg = calculateContrastSafe(candInt, bgInt)
+            val improvedInt = improveContrastHsl(candInt, bgInt, targetContrast = 3.5)
+            val contrastToBg = calculateContrastSafe(improvedInt, bgInt)
             if (contrastToBg < 3.0) continue
 
-            val distToBg = colorDistance(candInt, bgInt)
+            val distToBg = colorDistance(improvedInt, bgInt)
             if (distToBg < 18.0) continue
 
-            val distToPrimary = colorDistance(candInt, primaryTextInt)
+            val distToPrimary = colorDistance(improvedInt, primaryTextInt)
             if (distToPrimary < 28.0) continue
 
             val candHsl = FloatArray(3)
-            ColorUtils.colorToHSL(candInt, candHsl)
+            rgbToHsl(improvedInt, candHsl)
 
-            if (primaryHsl[1] >= 0.15f && candHsl[1] >= 0.15f) {
+            if (primaryHsl[1] >= 0.10f && candHsl[1] >= 0.10f) {
                 val hueDiff = calculateHueDifference(primaryHsl[0], candHsl[0])
-                if (hueDiff < 30f) continue
+                if (hueDiff < 25f) continue
             }
 
-            return candInt
+            return improvedInt
         }
 
-        // Pass 2: Pass requiring bg contrast >= 3.0, LAB dist to primary >= 20.0, hue diff >= 20 degrees if saturated
+        // Pass 2: Pass requiring bg contrast >= 3.0, LAB dist to primary >= 20.0
         for (swatch in candidates) {
             val candInt = swatch.rgb or 0xFF000000.toInt()
             if (candInt == primaryTextInt) continue
 
-            val contrastToBg = calculateContrastSafe(candInt, bgInt)
+            val improvedInt = improveContrastHsl(candInt, bgInt, targetContrast = 3.5)
+            val contrastToBg = calculateContrastSafe(improvedInt, bgInt)
             if (contrastToBg < 3.0) continue
 
-            val distToPrimary = colorDistance(candInt, primaryTextInt)
+            val distToPrimary = colorDistance(improvedInt, primaryTextInt)
             if (distToPrimary < 20.0) continue
 
-            val candHsl = FloatArray(3)
-            ColorUtils.colorToHSL(candInt, candHsl)
-
-            if (primaryHsl[1] >= 0.15f && candHsl[1] >= 0.15f) {
-                val hueDiff = calculateHueDifference(primaryHsl[0], candHsl[0])
-                if (hueDiff < 20f) continue
-            }
-
-            return candInt
+            return improvedInt
         }
 
         // Pass 3: Maximize score among valid candidates with bg contrast >= 3.0
-        val validCandidates = candidates.map { it.rgb or 0xFF000000.toInt() }.filter { it != primaryTextInt && calculateContrastSafe(it, bgInt) >= 3.0 }
+        val validCandidates = candidates.map { swatch ->
+            val candInt = swatch.rgb or 0xFF000000.toInt()
+            improveContrastHsl(candInt, bgInt, targetContrast = 3.5)
+        }.filter { it != primaryTextInt && calculateContrastSafe(it, bgInt) >= 3.0 }
+
         val bestCandidate = validCandidates.maxByOrNull { candInt ->
             val candHsl = FloatArray(3)
-            ColorUtils.colorToHSL(candInt, candHsl)
+            rgbToHsl(candInt, candHsl)
             val hueDiff = calculateHueDifference(primaryHsl[0], candHsl[0])
             val distToPrimary = colorDistance(candInt, primaryTextInt)
             val contrastToBg = calculateContrastSafe(candInt, bgInt)
-            contrastToBg * (hueDiff.toDouble() + distToPrimary)
+            contrastToBg * (hueDiff.toDouble() + distToPrimary + if (candHsl[1] >= 0.10f) 50.0 else 0.0)
         }
 
         if (bestCandidate != null) {
             return bestCandidate
         }
 
-        return synthesizeSecondaryColor(bgInt, primaryTextInt)
+        return synthesizeSecondaryColor(bgInt, primaryTextInt, candidates)
     }
 
     private fun calculateHueDifference(h1: Float, h2: Float): Float {
@@ -458,16 +523,105 @@ object AlbumArtColorExtractor {
         return minOf(diff, 360f - diff)
     }
 
-    private fun synthesizeSecondaryColor(bgInt: Int, primaryTextInt: Int): Int {
-        val bgLum = ColorUtils.calculateLuminance(bgInt)
+    fun hslToRgb(hsl: FloatArray): Int {
+        val h = (hsl[0] % 360f + 360f) % 360f
+        val s = hsl[1].coerceIn(0f, 1f)
+        val l = hsl[2].coerceIn(0f, 1f)
+
+        val c = (1f - kotlin.math.abs(2f * l - 1f)) * s
+        val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
+        val m = l - c / 2f
+
+        val (r1, g1, b1) = when {
+            h < 60f -> Triple(c, x, 0f)
+            h < 120f -> Triple(x, c, 0f)
+            h < 180f -> Triple(0f, c, x)
+            h < 240f -> Triple(0f, x, c)
+            h < 300f -> Triple(x, 0f, c)
+            else -> Triple(c, 0f, x)
+        }
+
+        val r = ((r1 + m) * 255f).toInt().coerceIn(0, 255)
+        val g = ((g1 + m) * 255f).toInt().coerceIn(0, 255)
+        val b = ((b1 + m) * 255f).toInt().coerceIn(0, 255)
+
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    private fun synthesizeSecondaryColor(
+        bgInt: Int,
+        primaryTextInt: Int,
+        candidates: List<Palette.Swatch> = emptyList()
+    ): Int {
+        val bgLum = calculateLuminancePure(bgInt)
         val isBgLight = bgLum > 0.45
 
-        // Blend primary text with black (if light bg) or white (if dark bg) to create a subtle secondary shade
-        val blendTarget = if (isBgLight) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-        val darkSecondary = ColorUtils.blendARGB(primaryTextInt, blendTarget, 0.25f)
+        val primaryHsl = FloatArray(3)
+        rgbToHsl(primaryTextInt, primaryHsl)
 
-        if (calculateContrastSafe(darkSecondary, bgInt) >= 3.0) {
-            return darkSecondary
+        val bgHsl = FloatArray(3)
+        rgbToHsl(bgInt, bgHsl)
+
+        val isPrimaryColored = primaryHsl[1] >= 0.10f
+
+        if (isPrimaryColored) {
+            // Shift hue by 180 degrees for complementary color contrast
+            val secHsl = FloatArray(3)
+            secHsl[0] = (primaryHsl[0] + 180f) % 360f
+            secHsl[1] = primaryHsl[1].coerceIn(0.40f, 0.90f)
+            secHsl[2] = if (isBgLight) 0.28f else 0.72f
+
+            val synthInt = (hslToRgb(secHsl) and 0x00FFFFFF) or 0xFF000000.toInt()
+            val contrast = calculateContrastSafe(synthInt, bgInt)
+            val dist = colorDistance(synthInt, primaryTextInt)
+
+            if (contrast >= 3.0 && dist >= 28.0) {
+                return synthInt
+            }
+        }
+
+        // Primary is uncolored (white/black). Try picking a colorful swatch from artwork candidates!
+        val colorfulCandidate = candidates.map { it.rgb or 0xFF000000.toInt() }.firstOrNull { candInt ->
+            val candHsl = FloatArray(3)
+            rgbToHsl(candInt, candHsl)
+            candHsl[1] >= 0.10f
+        }
+
+        if (colorfulCandidate != null) {
+            val candHsl = FloatArray(3)
+            rgbToHsl(colorfulCandidate, candHsl)
+            val secHsl = FloatArray(3)
+            secHsl[0] = candHsl[0]
+            secHsl[1] = candHsl[1].coerceIn(0.40f, 0.90f)
+            secHsl[2] = if (isBgLight) 0.28f else 0.72f
+
+            val synthInt = improveContrastHsl((hslToRgb(secHsl) and 0x00FFFFFF) or 0xFF000000.toInt(), bgInt, targetContrast = 3.5)
+            val dist = colorDistance(synthInt, primaryTextInt)
+            if (dist >= 18.0) {
+                return synthInt
+            }
+        }
+
+        // Try artwork background hue if background is colored
+        if (bgHsl[1] >= 0.10f) {
+            val secHsl = FloatArray(3)
+            secHsl[0] = (bgHsl[0] + 120f) % 360f
+            secHsl[1] = bgHsl[1].coerceIn(0.35f, 0.85f)
+            secHsl[2] = if (isBgLight) 0.28f else 0.72f
+
+            val synthInt = improveContrastHsl((hslToRgb(secHsl) and 0x00FFFFFF) or 0xFF000000.toInt(), bgInt, targetContrast = 3.5)
+            val dist = colorDistance(synthInt, primaryTextInt)
+            if (dist >= 18.0) {
+                return synthInt
+            }
+        }
+
+        // Fallback if primary is monochrome or artwork is completely grayscale
+        val blendTarget = if (isBgLight) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        val secondaryInt = ColorUtils.blendARGB(primaryTextInt, blendTarget, 0.35f)
+
+        if (calculateContrastSafe(secondaryInt, bgInt) >= 3.0) {
+            return secondaryInt
         }
 
         return if (isBgLight) android.graphics.Color.BLACK else android.graphics.Color.WHITE
@@ -476,22 +630,37 @@ object AlbumArtColorExtractor {
     private fun calculateContrastSafe(foreground: Int, background: Int): Double {
         val fgOpaque = foreground or 0xFF000000.toInt()
         val bgOpaque = background or 0xFF000000.toInt()
-        return try {
-            ColorUtils.calculateContrast(fgOpaque, bgOpaque)
-        } catch (e: IllegalArgumentException) {
-            val lum1 = ColorUtils.calculateLuminance(fgOpaque)
-            val lum2 = ColorUtils.calculateLuminance(bgOpaque)
-            val maxLum = maxOf(lum1, lum2)
-            val minLum = minOf(lum1, lum2)
-            (maxLum + 0.05) / (minLum + 0.05)
-        }
+        val l1 = calculateLuminancePure(fgOpaque)
+        val l2 = calculateLuminancePure(bgOpaque)
+        val lighter = maxOf(l1, l2)
+        val darker = minOf(l1, l2)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+
+    private fun calculateLuminancePure(colorInt: Int): Double {
+        val r = ((colorInt shr 16) and 0xFF) / 255.0
+        val g = ((colorInt shr 8) and 0xFF) / 255.0
+        val b = (colorInt and 0xFF) / 255.0
+
+        val rL = if (r <= 0.03928) r / 12.92 else Math.pow((r + 0.055) / 1.055, 2.4)
+        val gL = if (g <= 0.03928) g / 12.92 else Math.pow((g + 0.055) / 1.055, 2.4)
+        val bL = if (b <= 0.03928) b / 12.92 else Math.pow((b + 0.055) / 1.055, 2.4)
+
+        return 0.2126 * rL + 0.7152 * gL + 0.0722 * bL
     }
 
     private fun colorDistance(c1: Int, c2: Int): Double {
-        val lab1 = DoubleArray(3)
-        val lab2 = DoubleArray(3)
-        ColorUtils.colorToLAB(c1, lab1)
-        ColorUtils.colorToLAB(c2, lab2)
-        return ColorUtils.distanceEuclidean(lab1, lab2)
+        val r1 = (c1 shr 16) and 0xFF
+        val g1 = (c1 shr 8) and 0xFF
+        val b1 = c1 and 0xFF
+
+        val r2 = (c2 shr 16) and 0xFF
+        val g2 = (c2 shr 8) and 0xFF
+        val b2 = c2 and 0xFF
+
+        val dR = (r1 - r2).toDouble()
+        val dG = (g1 - g2).toDouble()
+        val dB = (b1 - b2).toDouble()
+        return kotlin.math.sqrt(dR * dR + dG * dG + dB * dB)
     }
 }

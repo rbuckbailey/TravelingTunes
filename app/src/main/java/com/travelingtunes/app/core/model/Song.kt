@@ -23,15 +23,43 @@ data class Song(
     val trackGain: Float = 1f,
     val albumGain: Float = 1f,
     val albumArtist: String = "",
-    val lastModified: Long = 0L
+    val lastModified: Long = 0L,
+    val channelCorrelation: Float = -999.0f,
+    val recommendedCrossfeed: Float = 0.0f,
+    val customCrossfeed: Float = -1.0f
 ) {
+    val effectiveCrossfeed: Float
+        get() = if (customCrossfeed >= 0.0f) customCrossfeed else recommendedCrossfeed
+
+    val isVolumeAnalyzed: Boolean
+        get() = avgVolume > 0.0001f
+
+    val isStereoAnalyzed: Boolean
+        get() = channelCorrelation > -900.0f
+
+    val isFullyAnalyzed: Boolean
+        get() = isVolumeAnalyzed && isStereoAnalyzed
+
     val effectiveArtist: String
         get() = albumArtist.ifBlank { artist }
 
+    val albumGroupFolder: String
+        get() = com.travelingtunes.app.core.media.FolderUtils.parseFolderAndDisc(folderPath).albumFolder
+
+    val folderName: String
+        get() = com.travelingtunes.app.core.media.FolderUtils.getFolderName(albumGroupFolder)
+
+    val effectiveAlbum: String
+        get() = com.travelingtunes.app.core.media.FolderUtils.resolveAlbumName(album, folderPath)
+
+    val effectiveAlbumArtist: String
+        get() = albumArtist.ifBlank { folderName }
+
     val albumKey: String
         get() {
-            val artistPart = effectiveArtist.ifBlank { folderPath }.lowercase().trim()
-            val albumPart = album.ifBlank { "unknown" }.lowercase().trim()
-            return "$artistPart - $albumPart"
+            val groupPath = albumGroupFolder.ifBlank { folderName }.lowercase().trim()
+            val artistPart = effectiveAlbumArtist.lowercase().trim()
+            val albumPart = effectiveAlbum.lowercase().trim()
+            return "$groupPath|$artistPart|$albumPart"
         }
 }

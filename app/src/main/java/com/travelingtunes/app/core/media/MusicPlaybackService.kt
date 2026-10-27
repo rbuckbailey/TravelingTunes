@@ -9,7 +9,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
-import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -56,8 +55,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MusicPlaybackService : MediaLibraryService() {
 
+    @OptIn(UnstableApi::class)
     companion object {
         const val NOTIFICATION_CHANNEL_ID = "traveling_tunes_playback_channel"
         const val ACTION_PREVIOUS = "com.travelingtunes.app.ACTION_PREVIOUS"
@@ -274,6 +275,24 @@ class MusicPlaybackService : MediaLibraryService() {
             }
         }
 
+        @OptIn(UnstableApi::class)
+        val realtimeAudioAnalyzerProcessor = RealtimeAudioAnalyzerProcessor()
+
+        @OptIn(UnstableApi::class)
+        val crossfeedAudioProcessor = CrossfeedAudioProcessor()
+
+        fun setCrossfeedAmount(amount: Float) {
+            crossfeedAudioProcessor.crossfeedAmount = amount
+        }
+
+        fun startRealtimeAnalysis(songId: Long) {
+            realtimeAudioAnalyzerProcessor.startNewSong(songId)
+        }
+
+        fun finishRealtimeAnalysis(): VolumeAnalysisResult? {
+            return realtimeAudioAnalyzerProcessor.finishSongAnalysis()
+        }
+
         fun isPlayerValid(player: ExoPlayer?): Boolean {
             if (player == null) return false
             return try {
@@ -306,9 +325,50 @@ class MusicPlaybackService : MediaLibraryService() {
                 sharedPlayer = null
             }
 
-            val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context.applicationContext)
-                .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-                .setEnableDecoderFallback(true)
+            realtimeAudioAnalyzerProcessor.onAnalysisUpdate = { songId, result, isFinal ->
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    val instance = PlaybackManager.getInstance(context.applicationContext, null, null)
+                    val currentSong = instance.currentSong.value
+                    if (currentSong != null && currentSong.id == songId) {
+                        val updatedSong = currentSong.copy(
+                            avgVolume = result.avgVolume,
+                            peakVolume = result.peakVolume,
+                            trackGain = result.trackGain,
+                            channelCorrelation = result.channelCorrelation,
+                            recommendedCrossfeed = result.recommendedCrossfeed
+                        )
+                        instance.updateCurrentSongInRealtime(updatedSong)
+                        if (isFinal) {
+                            val db = instance.musicDatabase ?: com.travelingtunes.app.core.database.MusicDatabase(context.applicationContext)
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                db.updateSongVolumeAnalysis(
+                                    songId = songId,
+                                    avgVolume = result.avgVolume,
+                                    peakVolume = result.peakVolume,
+                                    trackGain = result.trackGain,
+                                    albumGain = currentSong.albumGain,
+                                    channelCorrelation = result.channelCorrelation,
+                                    recommendedCrossfeed = result.recommendedCrossfeed
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val renderersFactory = object : androidx.media3.exoplayer.DefaultRenderersFactory(context.applicationContext) {
+                @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+                override fun buildAudioSink(
+                    context: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean
+                ): androidx.media3.exoplayer.audio.AudioSink {
+                    return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                        .setAudioProcessors(arrayOf(realtimeAudioAnalyzerProcessor, crossfeedAudioProcessor))
+                        .build()
+                }
+            }.setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+             .setEnableDecoderFallback(true)
 
             val baseExtractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
                 .setConstantBitrateSeekingEnabled(true)
@@ -560,7 +620,9 @@ class MusicPlaybackService : MediaLibraryService() {
             .setChannelId(NOTIFICATION_CHANNEL_ID)
             .setChannelName(R.string.app_name)
             .build()
-        setMediaNotificationProvider(object : MediaNotification.Provider {
+        @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+        val provider = object : MediaNotification.Provider {
+            @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
             override fun createNotification(
                 mediaSession: MediaSession,
                 customLayout: ImmutableList<CommandButton>,
@@ -579,10 +641,11 @@ class MusicPlaybackService : MediaLibraryService() {
             ): Boolean {
                 return defaultProvider.handleCustomCommand(session, action, extras)
             }
-        })
+        }
+        setMediaNotificationProvider(provider)
 
         setListener(object : Listener {
-            @OptIn(UnstableApi::class)
+            @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
             override fun onForegroundServiceStartNotAllowedException() {
                 android.util.Log.e("MusicPlaybackService", "Foreground service start not allowed exception triggered")
             }
@@ -884,6 +947,7 @@ class MusicPlaybackService : MediaLibraryService() {
             GestureAction.TOGGLE_DRIVING_MODE -> "com.travelingtunes.app.ACTION_TOGGLE_DRIVING_MODE"
             GestureAction.EDIT_TAGS -> "com.travelingtunes.app.ACTION_EDIT_TAGS"
             GestureAction.SHARE_TUNES -> "com.travelingtunes.app.ACTION_SHARE_TUNES"
+            GestureAction.ALBUM_CROSSFEED -> "com.travelingtunes.app.ACTION_ALBUM_CROSSFEED"
             else -> return null
         }
         return SessionCommand(actionString, Bundle.EMPTY)
@@ -1622,11 +1686,12 @@ class MusicPlaybackService : MediaLibraryService() {
                         val dbAlbums = musicDatabase.getAlbums()
                         val albums = dbAlbums.ifEmpty {
                             getAllSongsHelper().groupBy { it.albumKey }.map { (_, albumSongs) ->
+                                val sample = albumSongs.firstOrNull()
                                 com.travelingtunes.app.core.database.AlbumInfo(
-                                    name = albumSongs.firstOrNull()?.album ?: "Unknown Album",
-                                    artist = albumSongs.firstOrNull()?.effectiveArtist ?: "Unknown Artist",
+                                    name = sample?.effectiveAlbum ?: "Music",
+                                    artist = sample?.effectiveAlbumArtist ?: "Music",
                                     songCount = albumSongs.size,
-                                    artworkUri = albumSongs.firstOrNull()?.artworkUri
+                                    artworkUri = sample?.artworkUri
                                 )
                             }
                         }
@@ -2284,7 +2349,7 @@ fun grantAutoUriPermissions(context: Context, uri: Uri?) {
     MusicPlaybackService.grantConnectedControllersUriPermission(context, uri)
 }
 
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun songToMediaItem(
     song: Song,
     context: Context? = null,

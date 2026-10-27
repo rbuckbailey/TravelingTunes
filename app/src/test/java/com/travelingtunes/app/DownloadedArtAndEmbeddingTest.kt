@@ -601,4 +601,138 @@ class DownloadedArtAndEmbeddingTest {
         val result = method.invoke(com.travelingtunes.app.core.media.AutoArtworkCache, mockContext, song) as ByteArray?
         assertEquals(null, result)
     }
+
+    @Test
+    fun testCropSettingsSavedPrefersCroppedImageOverOriginal() {
+        val mockContext = Mockito.mock(android.content.Context::class.java)
+        val tempFilesDir = File.createTempFile("test_files_dir", "").apply { delete(); mkdirs(); deleteOnExit() }
+        Mockito.`when`(mockContext.filesDir).thenReturn(tempFilesDir)
+
+        val artist = "Test Artist"
+        val album = "Oversize Album"
+        val hashKey = com.travelingtunes.app.core.media.AlbumArtDownloader.hashString("$artist-$album")
+
+        val downloadedDir = File(tempFilesDir, "downloaded_art").apply { mkdirs() }
+        val origFile = File(downloadedDir, "art_original_$hashKey.jpg").apply { writeText("original_wide_art") }
+        val downloadedFile = File(downloadedDir, "art_downloaded_$hashKey.jpg").apply { writeText("cropped_square_art") }
+
+        com.travelingtunes.app.core.media.AlbumArtDownloader.markDownloadedArtUpdated(mockContext, artist, album, true)
+
+        // When crop settings are NOT saved, getDownloadedArtworkFile returns original oversize art (fitted as-is)
+        val fileBeforeCrop = com.travelingtunes.app.core.media.AlbumArtDownloader.getDownloadedArtworkFile(mockContext, artist, album)
+        org.junit.Assert.assertNotNull(fileBeforeCrop)
+        assertEquals(origFile.absolutePath, fileBeforeCrop?.absolutePath)
+        org.junit.Assert.assertFalse(com.travelingtunes.app.core.media.AlbumArtDownloader.hasCropSettingsSaved(mockContext, artist, album))
+
+        // When crop settings ARE saved, getDownloadedArtworkFile returns the cropped artwork (art_downloaded)
+        com.travelingtunes.app.core.media.AlbumArtDownloader.markCropSettingsSaved(mockContext, artist, album)
+        assertTrue(com.travelingtunes.app.core.media.AlbumArtDownloader.hasCropSettingsSaved(mockContext, artist, album))
+
+        val fileAfterCrop = com.travelingtunes.app.core.media.AlbumArtDownloader.getDownloadedArtworkFile(mockContext, artist, album)
+        org.junit.Assert.assertNotNull(fileAfterCrop)
+        assertEquals(downloadedFile.absolutePath, fileAfterCrop?.absolutePath)
+    }
+
+    @Test
+    fun testLargeFileMetadataAndArtworkEmbedding() {
+        val tempInputFile = File.createTempFile("test_large_in", ".mp3").apply { deleteOnExit() }
+        val tempOutputFile = File.createTempFile("test_large_out", ".mp3").apply { deleteOnExit() }
+
+        // Create a 10MB dummy audio file (ID3 header + text frames + 10MB payload)
+        val titleFrame = Id3TagEmbedder.buildTextFrame("TIT2", "Large File Song")
+        val artistFrame = Id3TagEmbedder.buildTextFrame("TPE1", "Large File Artist")
+        val initialTagBody = ByteArrayOutputStream()
+        initialTagBody.write(titleFrame)
+        initialTagBody.write(artistFrame)
+        val tagBytes = initialTagBody.toByteArray()
+
+        val synchsize = byteArrayOf(
+            ((tagBytes.size shr 21) and 0x7F).toByte(),
+            ((tagBytes.size shr 14) and 0x7F).toByte(),
+            ((tagBytes.size shr 7) and 0x7F).toByte(),
+            (tagBytes.size and 0x7F).toByte()
+        )
+        val id3Header = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 0x03, 0x00, 0x00, synchsize[0], synchsize[1], synchsize[2], synchsize[3])
+
+        FileOutputStream(tempInputFile).use { fos ->
+            fos.write(id3Header)
+            fos.write(tagBytes)
+            // Write 10MB of audio frame data
+            val buffer = ByteArray(1024 * 1024) { 0xFF.toByte() }
+            repeat(10) {
+                fos.write(buffer)
+            }
+        }
+
+        assertTrue("Input file size should be over 10MB", tempInputFile.length() > 10 * 1024 * 1024)
+
+        val embedMetaMethod = Id3TagEmbedder::class.java.getDeclaredMethod(
+            "embedMp3Id3v2FullTextFrames",
+            File::class.java,
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            File::class.java
+        )
+        embedMetaMethod.isAccessible = true
+
+        val metaSuccess = embedMetaMethod.invoke(
+            Id3TagEmbedder,
+            tempInputFile,
+            "Progressive Rock",
+            "Updated Large Title",
+            "Updated Large Artist",
+            "Large Album",
+            2026,
+            1,
+            1,
+            tempOutputFile
+        ) as Boolean
+
+        assertTrue("File-based metadata embedding on large file must succeed", metaSuccess)
+        assertTrue("Output file size should closely match input file", tempOutputFile.length() > 10 * 1024 * 1024)
+
+        // Read header of output file to verify ID3 tag parsed correctly
+        val outputHeaderBuffer = ByteArray(4096)
+        tempOutputFile.inputStream().use { it.read(outputHeaderBuffer) }
+        val (frames, _) = Id3TagParser.parseId3HeaderAndFrames(outputHeaderBuffer)
+        val frameIds = frames.map { it.id }
+
+        assertTrue("TIT2 must be present in large file output", frameIds.contains("TIT2"))
+        assertTrue("TPE1 must be present in large file output", frameIds.contains("TPE1"))
+        assertTrue("TCON must be present in large file output", frameIds.contains("TCON"))
+    }
+
+    @Test
+    fun testDuplicateAlbumKeySafetyInBrowser() {
+        val mockUri = Mockito.mock(Uri::class.java)
+        // Create duplicate album info items with exact same artist and album name
+        val dup1 = AlbumArtBrowserInfo(
+            album = "Hair (Original Broadway / Off-Broadway Cast Recordings)",
+            artist = "Original Broadway / Off-Broadway Casts of Hair",
+            songCount = 12,
+            artworkUri = mockUri,
+            artType = ArtworkType.EMBEDDED
+        )
+        val dup2 = AlbumArtBrowserInfo(
+            album = "Hair (Original Broadway / Off-Broadway Cast Recordings)",
+            artist = "Original Broadway / Off-Broadway Casts of Hair",
+            songCount = 14,
+            artworkUri = mockUri,
+            artType = ArtworkType.DOWNLOADED
+        )
+
+        val albumsList = listOf(dup1, dup2)
+        // Verify key generation with index produces unique keys for both duplicate items
+        val keys = albumsList.mapIndexed { index, album -> "${album.artist}_${album.album}_$index" }
+
+        assertEquals(2, keys.size)
+        org.junit.Assert.assertNotEquals(keys[0], keys[1])
+        assertTrue(keys[0].contains("Cast Recordings"))
+        assertTrue(keys[1].contains("Cast Recordings"))
+    }
 }

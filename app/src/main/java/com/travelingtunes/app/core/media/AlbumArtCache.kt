@@ -13,9 +13,9 @@ import kotlinx.coroutines.launch
 
 class AlbumArtCache private constructor() {
 
-    private val maxMemoryBytes = (Runtime.getRuntime().maxMemory() / 8)
+    private val maxMemoryBytes = (Runtime.getRuntime().maxMemory() / 16)
         .toInt()
-        .coerceIn(8 * 1024 * 1024, 32 * 1024 * 1024)
+        .coerceIn(4 * 1024 * 1024, 16 * 1024 * 1024)
 
     private val cache = object : LruCache<Long, ImageBitmap>(maxMemoryBytes) {
         override fun sizeOf(key: Long, value: ImageBitmap): Int {
@@ -40,6 +40,10 @@ class AlbumArtCache private constructor() {
         cache.remove(songId)
     }
 
+    fun clear() {
+        cache.evictAll()
+    }
+
     fun preCacheSurroundingSongs(context: Context, playlist: List<Song>, currentIndex: Int, radius: Int = 2) {
         if (playlist.isEmpty()) return
         scope.launch(Dispatchers.IO) {
@@ -50,7 +54,7 @@ class AlbumArtCache private constructor() {
             for (i in startIndex..endIndex) {
                 val song = playlist[i]
                 if (cache.get(song.id) == null) {
-                    val reqSize = if (i == safeIndex) 1600 else 800
+                    val reqSize = if (i == safeIndex) 800 else 600
                     val bmp = loadSongArtwork(context, song, reqSize = reqSize)
                     if (bmp != null) {
                         cache.put(song.id, bmp.asImageBitmap())

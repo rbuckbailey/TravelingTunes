@@ -31,13 +31,12 @@ object Id3TagEmbedder {
                 return@withContext false
             }
 
-            val fileBytes = tempInFile.readBytes()
             val fileName = song.fileName.lowercase()
 
             val success = when {
-                fileName.endsWith(".mp3") || isMp3Header(fileBytes) -> {
+                fileName.endsWith(".mp3") || isMp3Header(tempInFile) -> {
                     embedMp3Id3v2TextFrames(
-                        audioBytes = fileBytes,
+                        inputFile = tempInFile,
                         trackNumber = override.trackNumber,
                         discNumber = override.discNumber,
                         title = override.title.ifBlank { song.title },
@@ -108,13 +107,12 @@ object Id3TagEmbedder {
                 return@withContext false
             }
 
-            val fileBytes = tempInFile.readBytes()
             val fileName = song.fileName.lowercase()
 
             val success = when {
-                fileName.endsWith(".mp3") || isMp3Header(fileBytes) -> {
+                fileName.endsWith(".mp3") || isMp3Header(tempInFile) -> {
                     embedMp3Id3v2FullTextFrames(
-                        audioBytes = fileBytes,
+                        inputFile = tempInFile,
                         genre = genre ?: song.genre,
                         title = title ?: song.title,
                         artist = artist ?: song.artist,
@@ -164,6 +162,128 @@ object Id3TagEmbedder {
     }
 
     private fun embedMp3Id3v2FullTextFrames(
+        inputFile: File,
+        genre: String,
+        title: String,
+        artist: String,
+        album: String,
+        year: Int,
+        trackNumber: Int,
+        discNumber: Int,
+        outputFile: File
+    ): Boolean {
+        return try {
+            val fileLength = inputFile.length()
+            if (fileLength == 0L) return false
+
+            val headerBytes = ByteArray(10)
+            val bytesRead = inputFile.inputStream().use { it.read(headerBytes, 0, 10) }
+            if (bytesRead < 10) return false
+
+            val tagSize = if (headerBytes[0] == 'I'.code.toByte() && headerBytes[1] == 'D'.code.toByte() && headerBytes[2] == '3'.code.toByte()) {
+                val synchsafeSize = Id3TagParser.readSynchsafeInt(headerBytes, 6)
+                (10 + synchsafeSize).coerceAtMost(fileLength.toInt())
+            } else {
+                0
+            }
+
+            val tagBytes = if (tagSize > 0) {
+                val buffer = ByteArray(tagSize)
+                inputFile.inputStream().use { it.read(buffer, 0, tagSize) }
+                buffer
+            } else {
+                ByteArray(0)
+            }
+
+            val updatedFrames = mutableMapOf<String, ByteArray>()
+            val updatedFrameIds = mutableSetOf<String>()
+
+            if (title.isNotBlank()) {
+                updatedFrames["TIT2"] = buildTextFrame("TIT2", title)
+                updatedFrameIds.add("TIT2")
+            }
+            if (artist.isNotBlank()) {
+                updatedFrames["TPE1"] = buildTextFrame("TPE1", artist)
+                updatedFrameIds.add("TPE1")
+            }
+            if (album.isNotBlank()) {
+                updatedFrames["TALB"] = buildTextFrame("TALB", album)
+                updatedFrameIds.add("TALB")
+            }
+            if (genre.isNotBlank() && genre != "Unknown Genre") {
+                updatedFrames["TCON"] = buildTextFrame("TCON", genre)
+                updatedFrameIds.add("TCON")
+            }
+            if (year > 0) {
+                updatedFrames["TYER"] = buildTextFrame("TYER", year.toString())
+                updatedFrameIds.add("TYER")
+            }
+            if (trackNumber > 0) {
+                updatedFrames["TRCK"] = buildTextFrame("TRCK", trackNumber.toString())
+                updatedFrameIds.add("TRCK")
+            }
+            if (discNumber > 0) {
+                updatedFrames["TPOS"] = buildTextFrame("TPOS", discNumber.toString())
+                updatedFrameIds.add("TPOS")
+            }
+
+            if (updatedFrames.isEmpty()) return false
+
+            val (existingFrames, _) = if (tagBytes.isNotEmpty()) {
+                Id3TagParser.parseId3HeaderAndFrames(tagBytes)
+            } else {
+                Pair(emptyList(), 0)
+            }
+
+            val estimatedSize = existingFrames.sumOf { 10 + it.payload.size } + updatedFrames.values.sumOf { it.size } + 256
+            val tagBodyStream = ByteArrayOutputStream(estimatedSize)
+
+            for (frame in existingFrames) {
+                if (frame.id !in updatedFrameIds) {
+                    frame.writeTo(tagBodyStream)
+                }
+            }
+
+            for ((_, frameBytes) in updatedFrames) {
+                tagBodyStream.write(frameBytes)
+            }
+
+            val newFramesBytes = tagBodyStream.toByteArray()
+            if (newFramesBytes.isEmpty()) return false
+
+            val synchsafeSize = encodeSynchsafeInt(newFramesBytes.size)
+            val id3Header = byteArrayOf(
+                'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(),
+                0x03, 0x00,
+                0x00,
+                synchsafeSize[0], synchsafeSize[1], synchsafeSize[2], synchsafeSize[3]
+            )
+
+            FileOutputStream(outputFile).use { fos ->
+                fos.write(id3Header)
+                fos.write(newFramesBytes)
+
+                inputFile.inputStream().use { input ->
+                    if (tagSize > 0) {
+                        var skipped = 0L
+                        while (skipped < tagSize) {
+                            val s = input.skip(tagSize - skipped)
+                            if (s <= 0) break
+                            skipped += s
+                        }
+                    }
+                    input.copyTo(fos)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    @Suppress("UNUSED", "UnusedPrivateMember")
+    private fun embedMp3Id3v2FullTextFrames(
         audioBytes: ByteArray,
         genre: String,
         title: String,
@@ -209,17 +329,17 @@ object Id3TagEmbedder {
 
             if (updatedFrames.isEmpty()) return false
 
-            val (existingFrames, audioPayload) = Id3TagParser.parseAndExtractAudioPayload(audioBytes)
+            val (existingFrames, tagSize) = Id3TagParser.parseId3HeaderAndFrames(audioBytes)
 
-            val tagBodyStream = ByteArrayOutputStream()
-            // Retain existing frames except the text frame IDs being updated
+            val estimatedSize = existingFrames.sumOf { 10 + it.payload.size } + updatedFrames.values.sumOf { it.size } + 256
+            val tagBodyStream = ByteArrayOutputStream(estimatedSize)
+
             for (frame in existingFrames) {
                 if (frame.id !in updatedFrameIds) {
-                    tagBodyStream.write(frame.frameBytes)
+                    frame.writeTo(tagBodyStream)
                 }
             }
 
-            // Append updated text frames
             for ((_, frameBytes) in updatedFrames) {
                 tagBodyStream.write(frameBytes)
             }
@@ -238,7 +358,11 @@ object Id3TagEmbedder {
             FileOutputStream(outputFile).use { fos ->
                 fos.write(id3Header)
                 fos.write(newFramesBytes)
-                fos.write(audioPayload)
+                if (tagSize in 1 until audioBytes.size) {
+                    fos.write(audioBytes, tagSize, audioBytes.size - tagSize)
+                } else if (tagSize == 0) {
+                    fos.write(audioBytes)
+                }
             }
             true
         } catch (e: Exception) {
@@ -247,6 +371,108 @@ object Id3TagEmbedder {
         }
     }
 
+    private fun embedMp3Id3v2TextFrames(
+        inputFile: File,
+        trackNumber: Int,
+        discNumber: Int,
+        title: String,
+        outputFile: File
+    ): Boolean {
+        return try {
+            val fileLength = inputFile.length()
+            if (fileLength == 0L) return false
+
+            val headerBytes = ByteArray(10)
+            val bytesRead = inputFile.inputStream().use { it.read(headerBytes, 0, 10) }
+            if (bytesRead < 10) return false
+
+            val tagSize = if (headerBytes[0] == 'I'.code.toByte() && headerBytes[1] == 'D'.code.toByte() && headerBytes[2] == '3'.code.toByte()) {
+                val synchsafeSize = Id3TagParser.readSynchsafeInt(headerBytes, 6)
+                (10 + synchsafeSize).coerceAtMost(fileLength.toInt())
+            } else {
+                0
+            }
+
+            val tagBytes = if (tagSize > 0) {
+                val buffer = ByteArray(tagSize)
+                inputFile.inputStream().use { it.read(buffer, 0, tagSize) }
+                buffer
+            } else {
+                ByteArray(0)
+            }
+
+            val updatedFrames = mutableMapOf<String, ByteArray>()
+            val updatedFrameIds = mutableSetOf<String>()
+
+            if (trackNumber > 0) {
+                updatedFrames["TRCK"] = buildTextFrame("TRCK", trackNumber.toString())
+                updatedFrameIds.add("TRCK")
+            }
+            if (discNumber > 0) {
+                updatedFrames["TPOS"] = buildTextFrame("TPOS", discNumber.toString())
+                updatedFrameIds.add("TPOS")
+            }
+            if (title.isNotBlank()) {
+                updatedFrames["TIT2"] = buildTextFrame("TIT2", title)
+                updatedFrameIds.add("TIT2")
+            }
+
+            if (updatedFrames.isEmpty()) return false
+
+            val (existingFrames, _) = if (tagBytes.isNotEmpty()) {
+                Id3TagParser.parseId3HeaderAndFrames(tagBytes)
+            } else {
+                Pair(emptyList(), 0)
+            }
+
+            val estimatedSize = existingFrames.sumOf { 10 + it.payload.size } + updatedFrames.values.sumOf { it.size } + 256
+            val tagBodyStream = ByteArrayOutputStream(estimatedSize)
+
+            for (frame in existingFrames) {
+                if (frame.id !in updatedFrameIds) {
+                    frame.writeTo(tagBodyStream)
+                }
+            }
+
+            for ((_, frameBytes) in updatedFrames) {
+                tagBodyStream.write(frameBytes)
+            }
+
+            val newFramesBytes = tagBodyStream.toByteArray()
+            if (newFramesBytes.isEmpty()) return false
+
+            val synchsafeSize = encodeSynchsafeInt(newFramesBytes.size)
+            val id3Header = byteArrayOf(
+                'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(),
+                0x03, 0x00,
+                0x00,
+                synchsafeSize[0], synchsafeSize[1], synchsafeSize[2], synchsafeSize[3]
+            )
+
+            FileOutputStream(outputFile).use { fos ->
+                fos.write(id3Header)
+                fos.write(newFramesBytes)
+
+                inputFile.inputStream().use { input ->
+                    if (tagSize > 0) {
+                        var skipped = 0L
+                        while (skipped < tagSize) {
+                            val s = input.skip(tagSize - skipped)
+                            if (s <= 0) break
+                            skipped += s
+                        }
+                    }
+                    input.copyTo(fos)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    @Suppress("UNUSED", "UnusedPrivateMember")
     private fun embedMp3Id3v2TextFrames(
         audioBytes: ByteArray,
         trackNumber: Int,
@@ -273,12 +499,14 @@ object Id3TagEmbedder {
 
             if (updatedFrames.isEmpty()) return false
 
-            val (existingFrames, audioPayload) = Id3TagParser.parseAndExtractAudioPayload(audioBytes)
+            val (existingFrames, tagSize) = Id3TagParser.parseId3HeaderAndFrames(audioBytes)
 
-            val tagBodyStream = ByteArrayOutputStream()
+            val estimatedSize = existingFrames.sumOf { 10 + it.payload.size } + updatedFrames.values.sumOf { it.size } + 256
+            val tagBodyStream = ByteArrayOutputStream(estimatedSize)
+
             for (frame in existingFrames) {
                 if (frame.id !in updatedFrameIds) {
-                    tagBodyStream.write(frame.frameBytes)
+                    frame.writeTo(tagBodyStream)
                 }
             }
 
@@ -300,7 +528,11 @@ object Id3TagEmbedder {
             FileOutputStream(outputFile).use { fos ->
                 fos.write(id3Header)
                 fos.write(newFramesBytes)
-                fos.write(audioPayload)
+                if (tagSize in 1 until audioBytes.size) {
+                    fos.write(audioBytes, tagSize, audioBytes.size - tagSize)
+                } else if (tagSize == 0) {
+                    fos.write(audioBytes)
+                }
             }
             true
         } catch (e: Exception) {
@@ -337,6 +569,26 @@ object Id3TagEmbedder {
         return header.toByteArray()
     }
 
+    private fun isMp3Header(file: File): Boolean {
+        if (!file.exists() || file.length() < 2) return false
+        return try {
+            file.inputStream().use { input ->
+                val bytes = ByteArray(3)
+                val read = input.read(bytes, 0, 3)
+                if (read >= 3 && bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) {
+                    true
+                } else if (read >= 2 && (bytes[0].toInt() and 0xFF) == 0xFF && (bytes[1].toInt() and 0xE0) == 0xE0) {
+                    true
+                } else {
+                    false
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @Suppress("UNUSED", "UnusedPrivateMember")
     private fun isMp3Header(bytes: ByteArray): Boolean {
         if (bytes.size >= 3 && bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) {
             return true

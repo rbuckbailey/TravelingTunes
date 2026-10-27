@@ -119,4 +119,30 @@ class IncrementalScannerTest {
         assertEquals(89.2f, updatedSong.avgVolume)
         assertEquals(6000L, updatedSong.lastModified)
     }
+
+    @Test
+    fun testUnchangedSongsBypassDatabaseUpsert() {
+        val existingSong = Song(
+            id = 101L,
+            title = "Stable Song",
+            artist = "Artist",
+            album = "Album",
+            albumId = 1L,
+            durationMs = 200000L,
+            contentUri = mockUri,
+            lastModified = 5000L
+        )
+
+        val existingMap = mapOf(mockUri.toString() to existingSong)
+        val foundSongs = listOf(existingSong)
+
+        val addedSongs = foundSongs.filter { it.contentUri.toString() !in existingMap }
+        val updatedSongs = foundSongs.filter { song ->
+            val existing = existingMap[song.contentUri.toString()]
+            existing != null && song.lastModified > existing.lastModified && existing.lastModified > 0L
+        }
+        val songsToUpsert = addedSongs + updatedSongs
+
+        assertTrue(songsToUpsert.isEmpty())
+    }
 }

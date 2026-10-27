@@ -100,6 +100,7 @@ fun QueueBottomSheet(
     if (shareTunesSong != null) {
         com.travelingtunes.app.feature.player.ShareTunesDialog(
             song = shareTunesSong,
+            musicDatabase = musicDatabase,
             onDismissRequest = { shareTunesSong = null },
             onShare = { scope, format ->
                 val targetSong = shareTunesSong ?: return@ShareTunesDialog

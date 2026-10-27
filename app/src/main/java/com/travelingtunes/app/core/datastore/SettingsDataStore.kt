@@ -18,6 +18,7 @@ import com.travelingtunes.app.core.model.ArtScaleOption
 import com.travelingtunes.app.core.model.AutoCategory
 import com.travelingtunes.app.core.model.ColorTheme
 import com.travelingtunes.app.core.model.ConfigOption
+import com.travelingtunes.app.core.model.CrossfeedMode
 import com.travelingtunes.app.core.model.DisplaySettings
 import com.travelingtunes.app.core.model.GestureAction
 import com.travelingtunes.app.core.model.GestureBinding
@@ -69,6 +70,8 @@ class SettingsDataStore(private val context: Context) {
         val KEY_MAX_PEAK = floatPreferencesKey("maxPeak")
         val KEY_MAX_GAIN_BOOST = floatPreferencesKey("maxGainBoost")
         val KEY_FULL_SCAN_ENABLED = booleanPreferencesKey("fullScanEnabled")
+        val KEY_CROSSFEED_MODE = stringPreferencesKey("crossfeedMode")
+        val KEY_ALBUM_CROSSFEED_MAP = stringPreferencesKey("album_crossfeed_map")
 
         val KEY_DENOISE_FILTER_MODE = stringPreferencesKey("denoiseFilterMode")
         val KEY_DENOISE_INTENSITY = floatPreferencesKey("denoiseDampeningIntensity")
@@ -118,6 +121,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_STRETCH_ART = booleanPreferencesKey("stretchArt")
         val KEY_ECHO_ART_ENABLED = booleanPreferencesKey("echoArtEnabled")
         val KEY_BLUR_ART_ENABLED = booleanPreferencesKey("blurArtEnabled")
+        val KEY_BLUR_ART_RADIUS = floatPreferencesKey("blurArtRadius")
         val KEY_ECHO_ART_COUNT = intPreferencesKey("echoArtCount")
         val KEY_ECHO_FADE_SPREAD = floatPreferencesKey("echoFadeSpread")
         val KEY_ECHO_BASE_ALPHA = floatPreferencesKey("echoBaseAlpha")
@@ -136,6 +140,10 @@ class SettingsDataStore(private val context: Context) {
         val KEY_SHOW_STATUS_BAR = booleanPreferencesKey("showStatusBar")
         val KEY_SHOW_ACTIONS = booleanPreferencesKey("showActions")
         val KEY_HUD_LINE_THICKNESS = floatPreferencesKey("hudLineThickness")
+        val KEY_HUD_DROP_SHADOW = booleanPreferencesKey("hudDropShadow")
+        val KEY_HUD_SHADOW_BLUR = floatPreferencesKey("hudShadowBlur")
+        val KEY_HUD_SHADOW_ALPHA = floatPreferencesKey("hudShadowAlpha")
+        val KEY_HUD_SHADOW_COLOR = intPreferencesKey("hudShadowColor")
         val KEY_ARTIST_FONT_KEY = stringPreferencesKey("artistFontKey")
         val KEY_SONG_FONT_KEY = stringPreferencesKey("songFontKey")
         val KEY_ALBUM_FONT_KEY = stringPreferencesKey("albumFontKey")
@@ -193,6 +201,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_PROFILES_JSON = stringPreferencesKey("profilesJson")
         val KEY_PROFILE_SELECTION_MODE = stringPreferencesKey("profileSelectionMode")
         val KEY_PROFILE_SWITCH_TARGETS = stringPreferencesKey("profileSwitchTargets")
+        val KEY_LAST_VOLUME_SCAN_SONG_ID = longPreferencesKey("lastVolumeScanSongId")
 
         // Theme
         val KEY_CURRENT_THEME = stringPreferencesKey("currentTheme")
@@ -435,6 +444,7 @@ class SettingsDataStore(private val context: Context) {
             stretchArt = getBool(KEY_STRETCH_ART, "DISPLAY_stretchArt", false),
             echoArtEnabled = getBool(KEY_ECHO_ART_ENABLED, "DISPLAY_echoArtEnabled", false),
             blurArtEnabled = getBool(KEY_BLUR_ART_ENABLED, "DISPLAY_blurArtEnabled", false),
+            blurArtRadius = getFloat(KEY_BLUR_ART_RADIUS, "DISPLAY_blurArtRadius", 24.0f).coerceIn(4.0f, 60.0f),
             echoArtCount = getInt(KEY_ECHO_ART_COUNT, "DISPLAY_echoArtCount", 1).coerceIn(1, 5),
             echoFadeSpread = getFloat(KEY_ECHO_FADE_SPREAD, "DISPLAY_echoFadeSpread", 0.45f).coerceIn(0.10f, 1.0f),
             echoBaseAlpha = getFloat(KEY_ECHO_BASE_ALPHA, "DISPLAY_echoBaseAlpha", 0.70f).coerceIn(0.10f, 1.0f),
@@ -452,6 +462,10 @@ class SettingsDataStore(private val context: Context) {
             showStatusBar = getBool(KEY_SHOW_STATUS_BAR, "DISPLAY_showStatusBar", false),
             showActions = getBool(KEY_SHOW_ACTIONS, "DISPLAY_showActions", true),
             hudLineThickness = getFloat(KEY_HUD_LINE_THICKNESS, "DISPLAY_hudLineThickness", 16f),
+            hudDropShadow = getBool(KEY_HUD_DROP_SHADOW, "DISPLAY_hudDropShadow", false),
+            hudShadowBlur = getFloat(KEY_HUD_SHADOW_BLUR, "hudShadowBlur", 8.0f).coerceIn(0.0f, 24.0f),
+            hudShadowAlpha = getFloat(KEY_HUD_SHADOW_ALPHA, "hudShadowAlpha", 0.50f).coerceIn(0.0f, 1.0f),
+            hudShadowColor = getInt(KEY_HUD_SHADOW_COLOR, "hudShadowColor", 0),
             artistFontKey = getString(KEY_ARTIST_FONT_KEY, "DISPLAY_artistFontKey", "DEFAULT"),
             songFontKey = getString(KEY_SONG_FONT_KEY, "DISPLAY_songFontKey", "DEFAULT"),
             albumFontKey = getString(KEY_ALBUM_FONT_KEY, "DISPLAY_albumFontKey", "DEFAULT"),
@@ -731,23 +745,46 @@ class SettingsDataStore(private val context: Context) {
     }
 
     val normalizationSettingsFlow: Flow<NormalizationSettings> = context.dataStore.data.map { prefs ->
+        val activeProfileId = prefs[KEY_ACTIVE_PROFILE_ID] ?: Profile.DEFAULT_ID
+        val rawStackStr = prefs[KEY_ACTIVE_PROFILE_STACK] ?: activeProfileId
+        val stackIds = rawStackStr.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val profiles = Profile.listFromJson(prefs[KEY_PROFILES_JSON])
+        val activeStack = stackIds.mapNotNull { id -> profiles.find { it.id == id } }.ifEmpty {
+            listOf(profiles.find { it.id == activeProfileId } ?: Profile.DEFAULT)
+        }
+
+        val crossfeedOv = Profile.resolveEffectiveOverride("crossfeedMode", activeStack, profiles)
+        val crossfeedName = crossfeedOv ?: prefs[KEY_CROSSFEED_MODE]
+        val crossfeedMode = if (crossfeedName != null) {
+            CrossfeedMode.entries.find { it.name.equals(crossfeedName, ignoreCase = true) } ?: CrossfeedMode.AUTO_DETECT
+        } else {
+            CrossfeedMode.AUTO_DETECT
+        }
+
+        val targetRmsOv = Profile.resolveEffectiveOverride("targetRms", activeStack, profiles)
+        val maxPeakOv = Profile.resolveEffectiveOverride("maxPeak", activeStack, profiles)
+        val maxGainBoostOv = Profile.resolveEffectiveOverride("maxGainBoost", activeStack, profiles)
+        val fullScanOv = Profile.resolveEffectiveOverride("fullScanEnabled", activeStack, profiles)
+
         NormalizationSettings(
-            targetRms = prefs[KEY_TARGET_RMS] ?: 0.15f,
-            maxPeak = prefs[KEY_MAX_PEAK] ?: 0.98f,
-            maxGainBoost = prefs[KEY_MAX_GAIN_BOOST] ?: 4.0f,
-            fullScanEnabled = prefs[KEY_FULL_SCAN_ENABLED] ?: false
+            targetRms = targetRmsOv?.toFloatOrNull() ?: prefs[KEY_TARGET_RMS] ?: 0.15f,
+            maxPeak = maxPeakOv?.toFloatOrNull() ?: prefs[KEY_MAX_PEAK] ?: 0.98f,
+            maxGainBoost = maxGainBoostOv?.toFloatOrNull() ?: prefs[KEY_MAX_GAIN_BOOST] ?: 4.0f,
+            fullScanEnabled = fullScanOv?.toBooleanStrictOrNull() ?: prefs[KEY_FULL_SCAN_ENABLED] ?: false,
+            crossfeedMode = crossfeedMode
         )
     }
 
     suspend fun setNormalizationSettings(settings: NormalizationSettings) {
         context.dataStore.edit { prefs ->
             val activeId = prefs[KEY_ACTIVE_PROFILE_ID] ?: Profile.DEFAULT_ID
-            if (activeId == Profile.DEFAULT_ID) {
-                prefs[KEY_TARGET_RMS] = settings.targetRms.coerceIn(0.05f, 0.30f)
-                prefs[KEY_MAX_PEAK] = settings.maxPeak.coerceIn(0.80f, 0.999f)
-                prefs[KEY_MAX_GAIN_BOOST] = settings.maxGainBoost.coerceIn(1.0f, 10.0f)
-                prefs[KEY_FULL_SCAN_ENABLED] = settings.fullScanEnabled
-            } else {
+            prefs[KEY_TARGET_RMS] = settings.targetRms.coerceIn(0.05f, 0.30f)
+            prefs[KEY_MAX_PEAK] = settings.maxPeak.coerceIn(0.80f, 0.999f)
+            prefs[KEY_MAX_GAIN_BOOST] = settings.maxGainBoost.coerceIn(1.0f, 10.0f)
+            prefs[KEY_FULL_SCAN_ENABLED] = settings.fullScanEnabled
+            prefs[KEY_CROSSFEED_MODE] = settings.crossfeedMode.name
+
+            if (activeId != Profile.DEFAULT_ID) {
                 val profiles = Profile.listFromJson(prefs[KEY_PROFILES_JSON]).map { profile ->
                     if (profile.id == activeId) {
                         val updatedMap = profile.overrides.toMutableMap()
@@ -755,6 +792,7 @@ class SettingsDataStore(private val context: Context) {
                         updatedMap["maxPeak"] = settings.maxPeak.coerceIn(0.80f, 0.999f).toString()
                         updatedMap["maxGainBoost"] = settings.maxGainBoost.coerceIn(1.0f, 10.0f).toString()
                         updatedMap["fullScanEnabled"] = settings.fullScanEnabled.toString()
+                        updatedMap["crossfeedMode"] = settings.crossfeedMode.name
                         profile.copy(overrides = updatedMap)
                     } else profile
                 }
@@ -1160,6 +1198,27 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    val albumCrossfeedMapFlow: Flow<Map<String, Float>> = context.dataStore.data.map { prefs ->
+        val rawJson = prefs[KEY_ALBUM_CROSSFEED_MAP] ?: ""
+        parseAlbumCrossfeedMap(rawJson)
+    }
+
+    suspend fun saveAlbumCrossfeedOverride(albumKey: String, amount: Float) {
+        context.dataStore.edit { prefs ->
+            val currentMap = parseAlbumCrossfeedMap(prefs[KEY_ALBUM_CROSSFEED_MAP] ?: "").toMutableMap()
+            currentMap[albumKey] = amount
+            prefs[KEY_ALBUM_CROSSFEED_MAP] = albumCrossfeedMapToJson(currentMap)
+        }
+    }
+
+    suspend fun removeAlbumCrossfeedOverride(albumKey: String) {
+        context.dataStore.edit { prefs ->
+            val currentMap = parseAlbumCrossfeedMap(prefs[KEY_ALBUM_CROSSFEED_MAP] ?: "").toMutableMap()
+            currentMap.remove(albumKey)
+            prefs[KEY_ALBUM_CROSSFEED_MAP] = albumCrossfeedMapToJson(currentMap)
+        }
+    }
+
     suspend fun updateRadialMenuStyle(triggerKey: String, style: RadialMenuStyle) {
         context.dataStore.edit { prefs ->
             prefs[stringPreferencesKey("radial_style_$triggerKey")] = style.name
@@ -1280,6 +1339,7 @@ class SettingsDataStore(private val context: Context) {
                     "DISPLAY_titleShrinkLong" -> prefs[KEY_TITLE_SHRINK_LONG] = !(prefs[KEY_TITLE_SHRINK_LONG] ?: true)
                     "DISPLAY_titleScrollLong" -> prefs[KEY_TITLE_SCROLL_LONG] = !(prefs[KEY_TITLE_SCROLL_LONG] ?: false)
                     "DISPLAY_titleDropShadow" -> prefs[KEY_TITLE_DROP_SHADOW] = !(prefs[KEY_TITLE_DROP_SHADOW] ?: false)
+                    "DISPLAY_hudDropShadow" -> prefs[KEY_HUD_DROP_SHADOW] = !(prefs[KEY_HUD_DROP_SHADOW] ?: false)
                     "DISPLAY_titleSolidShadow" -> prefs[KEY_TITLE_SOLID_SHADOW] = !(prefs[KEY_TITLE_SOLID_SHADOW] ?: false)
                     "DISPLAY_titleStrokeText" -> prefs[KEY_TITLE_STROKE_TEXT] = !(prefs[KEY_TITLE_STROKE_TEXT] ?: false)
                     "DISPLAY_volumeAlwaysOn" -> prefs[KEY_VOLUME_ALWAYS_ON] = !(prefs[KEY_VOLUME_ALWAYS_ON] ?: true)
@@ -1547,6 +1607,8 @@ class SettingsDataStore(private val context: Context) {
                         updatedMap["stretchArt"] = update.stretchArt.toString()
                         updatedMap["DISPLAY_blurArtEnabled"] = update.blurArtEnabled.toString()
                         updatedMap["blurArtEnabled"] = update.blurArtEnabled.toString()
+                        updatedMap["DISPLAY_blurArtRadius"] = update.blurArtRadius.toString()
+                        updatedMap["blurArtRadius"] = update.blurArtRadius.toString()
                         updatedMap["DISPLAY_echoArtCount"] = update.echoArtCount.toString()
                         updatedMap["echoArtCount"] = update.echoArtCount.toString()
                         updatedMap["DISPLAY_echoFadeSpread"] = update.echoFadeSpread.toString()
@@ -1690,6 +1752,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_STRETCH_ART] = update.stretchArt
             prefs[KEY_ECHO_ART_ENABLED] = update.echoArtEnabled
             prefs[KEY_BLUR_ART_ENABLED] = update.blurArtEnabled
+            prefs[KEY_BLUR_ART_RADIUS] = update.blurArtRadius.coerceIn(4.0f, 60.0f)
             prefs[KEY_ECHO_ART_COUNT] = update.echoArtCount.coerceIn(1, 5)
             prefs[KEY_ECHO_FADE_SPREAD] = update.echoFadeSpread.coerceIn(0.10f, 1.0f)
             prefs[KEY_ECHO_BASE_ALPHA] = update.echoBaseAlpha.coerceIn(0.10f, 1.0f)
@@ -1708,6 +1771,10 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_SHOW_STATUS_BAR] = update.showStatusBar
             prefs[KEY_SHOW_ACTIONS] = update.showActions
             prefs[KEY_HUD_LINE_THICKNESS] = update.hudLineThickness
+            prefs[KEY_HUD_DROP_SHADOW] = update.hudDropShadow
+            prefs[KEY_HUD_SHADOW_BLUR] = update.hudShadowBlur.coerceIn(0.0f, 24.0f)
+            prefs[KEY_HUD_SHADOW_ALPHA] = update.hudShadowAlpha.coerceIn(0.0f, 1.0f)
+            prefs[KEY_HUD_SHADOW_COLOR] = update.hudShadowColor
             prefs[KEY_ARTIST_FONT_KEY] = update.artistFontKey
             prefs[KEY_SONG_FONT_KEY] = update.songFontKey
             prefs[KEY_ALBUM_FONT_KEY] = update.albumFontKey
@@ -1938,6 +2005,8 @@ class SettingsDataStore(private val context: Context) {
                     artDisplayLayout = runCatching { ArtLayoutOption.valueOf(dJson.getString("artDisplayLayout")) }.getOrDefault(currentDisplay.artDisplayLayout),
                     stretchArt = dJson.optBoolean("stretchArt", currentDisplay.stretchArt),
                     echoArtEnabled = dJson.optBoolean("echoArtEnabled", currentDisplay.echoArtEnabled),
+                    blurArtEnabled = dJson.optBoolean("blurArtEnabled", currentDisplay.blurArtEnabled),
+                    blurArtRadius = dJson.optDouble("blurArtRadius", currentDisplay.blurArtRadius.toDouble()).toFloat().coerceIn(4.0f, 60.0f),
                     echoArtCount = dJson.optInt("echoArtCount", currentDisplay.echoArtCount).coerceIn(1, 5),
                     echoFadeSpread = dJson.optDouble("echoFadeSpread", currentDisplay.echoFadeSpread.toDouble()).toFloat().coerceIn(0.10f, 1.0f),
                     echoBaseAlpha = dJson.optDouble("echoBaseAlpha", currentDisplay.echoBaseAlpha.toDouble()).toFloat().coerceIn(0.10f, 1.0f),
@@ -1955,6 +2024,10 @@ class SettingsDataStore(private val context: Context) {
                     showStatusBar = dJson.optBoolean("showStatusBar", currentDisplay.showStatusBar),
                     showActions = dJson.optBoolean("showActions", currentDisplay.showActions),
                     hudLineThickness = dJson.optDouble("hudLineThickness", currentDisplay.hudLineThickness.toDouble()).toFloat(),
+                    hudDropShadow = dJson.optBoolean("hudDropShadow", currentDisplay.hudDropShadow),
+                    hudShadowBlur = dJson.optDouble("hudShadowBlur", currentDisplay.hudShadowBlur.toDouble()).toFloat().coerceIn(0.0f, 24.0f),
+                    hudShadowAlpha = dJson.optDouble("hudShadowAlpha", currentDisplay.hudShadowAlpha.toDouble()).toFloat().coerceIn(0.0f, 1.0f),
+                    hudShadowColor = dJson.optInt("hudShadowColor", currentDisplay.hudShadowColor),
                     artistFontKey = dJson.optString("artistFontKey", currentDisplay.artistFontKey),
                     songFontKey = dJson.optString("songFontKey", currentDisplay.songFontKey),
                     albumFontKey = dJson.optString("albumFontKey", currentDisplay.albumFontKey),
@@ -2078,6 +2151,11 @@ class SettingsDataStore(private val context: Context) {
                 setAutoRescan(json.getBoolean("autoRescan"))
             }
 
+            if (json.has("albumCrossfeedMap")) {
+                val crossfeedJson = json.getString("albumCrossfeedMap")
+                context.dataStore.edit { prefs -> prefs[KEY_ALBUM_CROSSFEED_MAP] = crossfeedJson }
+            }
+
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -2136,6 +2214,35 @@ class SettingsDataStore(private val context: Context) {
             val validIds = profileIds.filter { id -> profiles.any { it.id == id } }
             if (validIds.isNotEmpty()) {
                 prefs[KEY_ACTIVE_PROFILE_STACK] = validIds.joinToString(",")
+            }
+        }
+    }
+
+    suspend fun switchProfileForAdaptiveArt(targetProfileId: String) {
+        context.dataStore.edit { prefs ->
+            val profiles = Profile.listFromJson(prefs[KEY_PROFILES_JSON])
+            if (!profiles.any { it.id == targetProfileId }) return@edit
+
+            val activeId = prefs[KEY_ACTIVE_PROFILE_ID] ?: Profile.DEFAULT_ID
+            val rawStackStr = prefs[KEY_ACTIVE_PROFILE_STACK] ?: activeId
+            val currentStackIds = rawStackStr.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+            val newStack = ProfileHierarchyHelper.computeUpdatedStack(targetProfileId, currentStackIds, profiles)
+            prefs[KEY_ACTIVE_PROFILE_STACK] = newStack.joinToString(",")
+            prefs[KEY_ACTIVE_PROFILE_ID] = newStack.firstOrNull() ?: Profile.DEFAULT_ID
+        }
+    }
+
+    val lastVolumeScanSongIdFlow: Flow<Long> = context.dataStore.data.map { prefs ->
+        prefs[KEY_LAST_VOLUME_SCAN_SONG_ID] ?: -1L
+    }
+
+    suspend fun setLastVolumeScanSongId(songId: Long) {
+        context.dataStore.edit { prefs ->
+            if (songId == -1L) {
+                prefs.remove(KEY_LAST_VOLUME_SCAN_SONG_ID)
+            } else {
+                prefs[KEY_LAST_VOLUME_SCAN_SONG_ID] = songId
             }
         }
     }
@@ -2534,5 +2641,27 @@ class SettingsDataStore(private val context: Context) {
             } catch (_: Exception) {}
         }
     }
+}
+
+fun parseAlbumCrossfeedMap(json: String): Map<String, Float> {
+    if (json.isBlank()) return emptyMap()
+    val map = mutableMapOf<String, Float>()
+    try {
+        val obj = org.json.JSONObject(json)
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            map[key] = obj.getDouble(key).toFloat()
+        }
+    } catch (_: Exception) {}
+    return map
+}
+
+fun albumCrossfeedMapToJson(map: Map<String, Float>): String {
+    val obj = org.json.JSONObject()
+    for ((key, value) in map) {
+        obj.put(key, value.toDouble())
+    }
+    return obj.toString()
 }
 

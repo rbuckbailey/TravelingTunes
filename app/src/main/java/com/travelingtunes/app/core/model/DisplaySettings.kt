@@ -130,6 +130,7 @@ data class DisplaySettings(
     val stretchArt: Boolean = false,
     val echoArtEnabled: Boolean = false,
     val blurArtEnabled: Boolean = false,
+    val blurArtRadius: Float = 24.0f,
     val echoArtCount: Int = 1,
     val echoFadeSpread: Float = 0.45f,
     val echoBaseAlpha: Float = 0.70f,
@@ -147,6 +148,10 @@ data class DisplaySettings(
     val showStatusBar: Boolean = false,
     val showActions: Boolean = true,
     val hudLineThickness: Float = 16f,
+    val hudDropShadow: Boolean = false,
+    val hudShadowBlur: Float = 8.0f,
+    val hudShadowAlpha: Float = 0.50f,
+    val hudShadowColor: Int = 0, // 0 = Auto
     val denoiseFilterMode: String = "OFF",
     val denoiseDampeningIntensity: Float = 0.7f,
     val artistFontKey: String = "DEFAULT",

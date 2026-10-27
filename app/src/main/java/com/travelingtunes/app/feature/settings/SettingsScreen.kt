@@ -19,11 +19,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import com.travelingtunes.app.feature.player.MonochromeEmojiIcon
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -161,6 +166,7 @@ import com.travelingtunes.app.core.model.GestureAction
 import com.travelingtunes.app.core.model.HudTypeOption
 import com.travelingtunes.app.core.model.ScrubHudTypeOption
 import com.travelingtunes.app.core.model.ThemeSettings
+import com.travelingtunes.app.core.model.CrossfeedMode
 import com.travelingtunes.app.core.theme.FontHelper
 import com.travelingtunes.app.core.theme.FontOption
 import androidx.compose.material3.Checkbox
@@ -511,6 +517,9 @@ fun SettingsScreen(
     val standaloneSubmenus = remember { SettingsSubmenu.entries.filter { it.categoryGroup == null } }
     val groupedSubmenus = remember { SettingsSubmenu.entries.filter { it.categoryGroup != null }.groupBy { it.categoryGroup!! } }
 
+    var settingsSearchQuery by remember { mutableStateOf("") }
+    var isSearchExpanded by remember { mutableStateOf(false) }
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -620,6 +629,23 @@ fun SettingsScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            isSearchExpanded = !isSearchExpanded
+                            if (!isSearchExpanded && settingsSearchQuery.isNotEmpty()) {
+                                settingsSearchQuery = ""
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = if (isSearchExpanded) "Hide Search Filter" else "Show Search Filter",
+                            tint = if (isSearchExpanded || settingsSearchQuery.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.Close, contentDescription = "Exit to Play Screen")
                     }
@@ -627,32 +653,47 @@ fun SettingsScreen(
             )
         }
     ) { paddingValues ->
-        var settingsSearchQuery by remember { mutableStateOf("") }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // Static Global Settings Search Bar at Top of Settings
-            OutlinedTextField(
-                value = settingsSearchQuery,
-                onValueChange = { settingsSearchQuery = it },
-                placeholder = { Text("Search all settings...", fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search Settings") },
-                trailingIcon = {
-                    if (settingsSearchQuery.isNotEmpty()) {
-                        IconButton(onClick = { settingsSearchQuery = "" }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear Search")
-                        }
+            // Expandable Global Settings Search Bar below Top Row
+            AnimatedVisibility(
+                visible = isSearchExpanded || settingsSearchQuery.isNotEmpty(),
+                enter = expandVertically(animationSpec = tween(250)) + fadeIn(animationSpec = tween(200)),
+                exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(200))
+            ) {
+                val focusRequester = remember { FocusRequester() }
+                LaunchedEffect(isSearchExpanded) {
+                    if (isSearchExpanded) {
+                        focusRequester.requestFocus()
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            )
+                }
+
+                OutlinedTextField(
+                    value = settingsSearchQuery,
+                    onValueChange = { settingsSearchQuery = it },
+                    placeholder = { Text("Search all settings...", fontSize = 13.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search Settings") },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                settingsSearchQuery = ""
+                                isSearchExpanded = false
+                            }
+                        ) {
+                            Icon(Icons.Default.Clear, contentDescription = "Clear and Close Search")
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .focusRequester(focusRequester)
+                )
+            }
 
             if (settingsSearchQuery.isNotBlank()) {
                 GlobalSettingsSearchResults(
@@ -714,14 +755,7 @@ fun SettingsScreen(
                     }
 
                     // Grouped Submenus
-                    groupedSubmenus.forEach { (groupName, submenus) ->
-                        Text(
-                            text = groupName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp, start = 4.dp)
-                        )
+                    groupedSubmenus.forEach { (_, submenus) ->
                         submenus.forEach { submenu ->
                             val isSelected = activeSubmenu == submenu
                             Card(
@@ -958,16 +992,9 @@ fun SettingsScreen(
                                 }
                             }
 
-                            // Grouped Submenus with section headers
-                            groupedSubmenus.forEach { (groupName, submenus) ->
+                            // Grouped Submenus
+                            groupedSubmenus.forEach { (_, submenus) ->
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = groupName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
-                                    )
                                     submenus.forEach { submenu ->
                                         Card(
                                             shape = RoundedCornerShape(16.dp),
@@ -1300,19 +1327,6 @@ private fun SubmenuContent(
                 .fillMaxSize()
                 .padding(16.dp)
         ) {
-            Text(
-                text = submenu.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = submenu.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
             Box(
                 modifier = Modifier
                     .weight(1f, fill = false)
@@ -1777,7 +1791,7 @@ private fun PlaybackSettingsContent(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
                 Text(
-                    text = "Dampening Intensity / Wet-Dry Mix",
+                    text = "Denoise Filter Impact / Wet-Dry Mix",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.primary
@@ -1799,7 +1813,7 @@ private fun PlaybackSettingsContent(
                         )
                     }
                     Text(
-                        text = "Blends filtered wet signal with clean dry audio (0.0 = completely dry, 1.0 = fully filtered).",
+                        text = "Blends noise-suppressed 'wet' audio with original 'dry' audio for cassettes and vinyl rips (0% = clean dry, 100% = fully filtered).",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1948,6 +1962,54 @@ private fun PlaybackSettingsContent(
                     valueRange = 1.0f..5.0f,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                Text(
+                    text = "Headphone Comfort & Hard-Stereo Crossfeed",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Fixes ear fatigue on older hard-panned stereo recordings (like 1960s Beatles or Jazz) by gently blending left & right channels for headphones.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                CrossfeedMode.entries.forEach { modeOption ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onUpdateNormalizationSettings(normalizationSettings.copy(crossfeedMode = modeOption)) }
+                            .padding(vertical = 4.dp)
+                    ) {
+                        RadioButton(
+                            selected = (normalizationSettings.crossfeedMode == modeOption),
+                            onClick = { onUpdateNormalizationSettings(normalizationSettings.copy(crossfeedMode = modeOption)) }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = modeOption.displayName,
+                                fontWeight = if (normalizationSettings.crossfeedMode == modeOption) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 13.sp
+                            )
+                            val modeDesc = when (modeOption) {
+                                CrossfeedMode.AUTO_DETECT -> "Smart Auto: Automatically detects hard-panned 1960s tracks and applies crossfeed only when needed."
+                                CrossfeedMode.OFF -> "Off: Plays original stereo separation as recorded."
+                                CrossfeedMode.ALWAYS_LOW -> "Subtle (10%): Gentle channel blend for all music."
+                                CrossfeedMode.ALWAYS_MEDIUM -> "Medium (20%): Balanced speaker-like headphone listening for all music."
+                                CrossfeedMode.ALWAYS_HIGH -> "High (30%): Strong channel blend for maximum ear fatigue relief."
+                                CrossfeedMode.ALWAYS_STRONG -> "Strong (50%): High blending for wide stereo recordings."
+                                CrossfeedMode.FULL_MONO -> "Full Mono (100%): Sums Left & Right into mono (ideal for testing DSP activity)."
+                            }
+                            Text(text = modeDesc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
@@ -3128,6 +3190,35 @@ private fun ArtSettingsContent(
                 )
             }
 
+            if (displaySettings.blurArtEnabled) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, top = 2.dp, bottom = 6.dp)
+                ) {
+                    var localBlurRadius by remember(displaySettings.blurArtRadius) { mutableFloatStateOf(displaySettings.blurArtRadius) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Blur Level: ${localBlurRadius.toInt()} dp",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Slider(
+                        value = localBlurRadius,
+                        onValueChange = { localBlurRadius = it },
+                        onValueChangeFinished = {
+                            onUpdateDisplaySettings(displaySettings.copy(blurArtRadius = localBlurRadius))
+                        },
+                        valueRange = 4f..60f
+                    )
+                }
+            }
+
             var isAdvancedArtExpanded by remember { mutableStateOf(false) }
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -3458,7 +3549,7 @@ private fun ArtSettingsContent(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Adaptive Docked Art", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Place art to side when space is available, or behind titles when reduced for split-screen",
+                        "Temporarily displays art as Undocked (behind titles) when cramped split-screen space requires it.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -3468,8 +3559,7 @@ private fun ArtSettingsContent(
                     onCheckedChange = { checked ->
                         onUpdateDisplaySettings(
                             displaySettings.copy(
-                                adaptiveDockedArt = checked,
-                                separateTouchZones = if (checked) false else displaySettings.separateTouchZones
+                                adaptiveDockedArt = checked
                             )
                         )
                     }
@@ -3491,13 +3581,11 @@ private fun ArtSettingsContent(
                     )
                 }
                 Switch(
-                    checked = displaySettings.separateTouchZones && !displaySettings.adaptiveDockedArt,
-                    enabled = !displaySettings.adaptiveDockedArt,
+                    checked = displaySettings.separateTouchZones,
                     onCheckedChange = { checked ->
                         onUpdateDisplaySettings(
                             displaySettings.copy(
-                                separateTouchZones = checked,
-                                adaptiveDockedArt = if (checked) false else displaySettings.adaptiveDockedArt
+                                separateTouchZones = checked
                             )
                         )
                     }
@@ -3557,6 +3645,72 @@ private fun HudSettingsContent(
             },
             valueRange = 6f..40f
         )
+
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("HUD & Progress Bar Drop Shadow", fontWeight = FontWeight.Bold)
+                Text("Draws a customizable drop shadow behind volume & progress bars", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+                checked = displaySettings.hudDropShadow,
+                onCheckedChange = { checked ->
+                    onUpdateDisplaySettings(displaySettings.copy(hudDropShadow = checked))
+                }
+            )
+        }
+
+        if (displaySettings.hudDropShadow) {
+            Column(modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Shadow Blur Radius", modifier = Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("${displaySettings.hudShadowBlur.toInt()} dp", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+                Slider(
+                    value = displaySettings.hudShadowBlur,
+                    onValueChange = { blur ->
+                        onUpdateDisplaySettings(displaySettings.copy(hudShadowBlur = blur))
+                    },
+                    valueRange = 0f..24f
+                )
+
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Text("Shadow Opacity", modifier = Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("${(displaySettings.hudShadowAlpha * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+                Slider(
+                    value = displaySettings.hudShadowAlpha,
+                    onValueChange = { alpha ->
+                        onUpdateDisplaySettings(displaySettings.copy(hudShadowAlpha = alpha))
+                    },
+                    valueRange = 0.10f..1.00f
+                )
+
+                Text("Shadow Color", fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+                val hudShadowColorOptions = listOf(
+                    "Auto" to 0,
+                    "Black" to 0xFF000000.toInt(),
+                    "Charcoal" to 0xFF222222.toInt(),
+                    "Theme" to -1,
+                    "White" to 0xFFFFFFFF.toInt(),
+                    "Red" to 0xFFFF0000.toInt(),
+                    "Gold" to 0xFFFFD700.toInt(),
+                    "Blue" to 0xFF1E88E5.toInt()
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                ) {
+                    hudShadowColorOptions.forEach { (label, argb) ->
+                        val isSelected = displaySettings.hudShadowColor == argb
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onUpdateDisplaySettings(displaySettings.copy(hudShadowColor = argb)) },
+                            label = { Text(label, fontSize = 10.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
+                        )
+                    }
+                }
+            }
+        }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
         Text("Overlay Styles & Glass Features", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
@@ -6895,14 +7049,12 @@ private fun GlobalSettingsSearchResults(
                 fontSize = 16.sp,
                 color = MaterialTheme.colorScheme.primary
             )
-            grouped.forEach { (category, options) ->
+            grouped.forEach { (_, options) ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(category, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                        HorizontalDivider()
                         options.forEach { option ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -6921,6 +7073,7 @@ private fun GlobalSettingsSearchResults(
                                 if (option.isBooleanToggle) {
                                     val isChecked = when (option.key) {
                                         "DISPLAY_titleDropShadow" -> displaySettings.titleDropShadow
+                                        "DISPLAY_hudDropShadow" -> displaySettings.hudDropShadow
                                         "DISPLAY_titleSolidShadow" -> displaySettings.titleSolidShadow
                                         "DISPLAY_titleStrokeText" -> displaySettings.titleStrokeText
                                         "DISPLAY_showAlbumArt" -> displaySettings.showAlbumArt

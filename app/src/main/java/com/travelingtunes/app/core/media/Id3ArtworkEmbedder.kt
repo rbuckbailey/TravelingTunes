@@ -32,15 +32,14 @@ object Id3ArtworkEmbedder {
                 return@withContext false
             }
 
-            val fileBytes = tempInFile.readBytes()
             val fileName = song.fileName.lowercase()
 
             val success = when {
-                fileName.endsWith(".mp3") || isMp3Header(fileBytes) -> {
-                    embedMp3Id3v2Apic(fileBytes, artworkBytes, tempOutFile)
+                fileName.endsWith(".mp3") || isMp3Header(tempInFile) -> {
+                    embedMp3Id3v2Apic(tempInFile, artworkBytes, tempOutFile)
                 }
-                fileName.endsWith(".flac") || isFlacHeader(fileBytes) -> {
-                    embedFlacPicture(fileBytes, artworkBytes, tempOutFile)
+                fileName.endsWith(".flac") || isFlacHeader(tempInFile) -> {
+                    embedFlacPicture(tempInFile, artworkBytes, tempOutFile)
                 }
                 else -> {
                     false
@@ -132,15 +131,14 @@ object Id3ArtworkEmbedder {
                 return@withContext false
             }
 
-            val fileBytes = tempInFile.readBytes()
             val fileName = song.fileName.lowercase()
 
             val success = when {
-                fileName.endsWith(".mp3") || isMp3Header(fileBytes) -> {
-                    removeMp3Id3v2Apic(fileBytes, tempOutFile)
+                fileName.endsWith(".mp3") || isMp3Header(tempInFile) -> {
+                    removeMp3Id3v2Apic(tempInFile, tempOutFile)
                 }
-                fileName.endsWith(".flac") || isFlacHeader(fileBytes) -> {
-                    removeFlacPicture(fileBytes, tempOutFile)
+                fileName.endsWith(".flac") || isFlacHeader(tempInFile) -> {
+                    removeFlacPicture(tempInFile, tempOutFile)
                 }
                 else -> {
                     false
@@ -199,17 +197,44 @@ object Id3ArtworkEmbedder {
     }
 
     private fun removeMp3Id3v2Apic(
-        audioBytes: ByteArray,
+        inputFile: File,
         outputFile: File
     ): Boolean {
         return try {
-            val (existingFrames, audioPayload) = Id3TagParser.parseAndExtractAudioPayload(audioBytes)
+            val fileLength = inputFile.length()
+            if (fileLength == 0L) return false
+
+            val headerBytes = ByteArray(10)
+            val bytesRead = inputFile.inputStream().use { it.read(headerBytes, 0, 10) }
+            if (bytesRead < 10) return false
+
+            val tagSize = if (headerBytes[0] == 'I'.code.toByte() && headerBytes[1] == 'D'.code.toByte() && headerBytes[2] == '3'.code.toByte()) {
+                val synchsafeSize = Id3TagParser.readSynchsafeInt(headerBytes, 6)
+                (10 + synchsafeSize).coerceAtMost(fileLength.toInt())
+            } else {
+                0
+            }
+
+            val tagBytes = if (tagSize > 0) {
+                val buffer = ByteArray(tagSize)
+                inputFile.inputStream().use { it.read(buffer, 0, tagSize) }
+                buffer
+            } else {
+                ByteArray(0)
+            }
+
+            val (existingFrames, _) = if (tagBytes.isNotEmpty()) {
+                Id3TagParser.parseId3HeaderAndFrames(tagBytes)
+            } else {
+                Pair(emptyList(), 0)
+            }
 
             val retainedFrames = existingFrames.filter { it.id != "APIC" && it.id != "PIC" }
 
-            val tagBodyStream = ByteArrayOutputStream()
+            val estimatedSize = retainedFrames.sumOf { 10 + it.payload.size } + 256
+            val tagBodyStream = ByteArrayOutputStream(estimatedSize)
             for (frame in retainedFrames) {
-                tagBodyStream.write(frame.frameBytes)
+                frame.writeTo(tagBodyStream)
             }
 
             val tagBodyBytes = tagBodyStream.toByteArray()
@@ -226,7 +251,18 @@ object Id3ArtworkEmbedder {
                     fos.write(id3Header)
                     fos.write(tagBodyBytes)
                 }
-                fos.write(audioPayload)
+
+                inputFile.inputStream().use { input ->
+                    if (tagSize > 0) {
+                        var skipped = 0L
+                        while (skipped < tagSize) {
+                            val s = input.skip(tagSize - skipped)
+                            if (s <= 0) break
+                            skipped += s
+                        }
+                    }
+                    input.copyTo(fos)
+                }
             }
             true
         } catch (e: Exception) {
@@ -235,6 +271,93 @@ object Id3ArtworkEmbedder {
         }
     }
 
+    @Suppress("UNUSED", "UnusedPrivateMember")
+    private fun removeMp3Id3v2Apic(
+        audioBytes: ByteArray,
+        outputFile: File
+    ): Boolean {
+        return try {
+            val (existingFrames, tagSize) = Id3TagParser.parseId3HeaderAndFrames(audioBytes)
+
+            val retainedFrames = existingFrames.filter { it.id != "APIC" && it.id != "PIC" }
+
+            val estimatedSize = retainedFrames.sumOf { 10 + it.payload.size } + 256
+            val tagBodyStream = ByteArrayOutputStream(estimatedSize)
+            for (frame in retainedFrames) {
+                frame.writeTo(tagBodyStream)
+            }
+
+            val tagBodyBytes = tagBodyStream.toByteArray()
+
+            FileOutputStream(outputFile).use { fos ->
+                if (tagBodyBytes.isNotEmpty()) {
+                    val synchsafeSize = encodeSynchsafeInt(tagBodyBytes.size)
+                    val id3Header = byteArrayOf(
+                        'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(),
+                        0x03, 0x00,
+                        0x00,
+                        synchsafeSize[0], synchsafeSize[1], synchsafeSize[2], synchsafeSize[3]
+                    )
+                    fos.write(id3Header)
+                    fos.write(tagBodyBytes)
+                }
+                if (tagSize in 1 until audioBytes.size) {
+                    fos.write(audioBytes, tagSize, audioBytes.size - tagSize)
+                } else if (tagSize == 0) {
+                    fos.write(audioBytes)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    private fun removeFlacPicture(
+        inputFile: File,
+        outputFile: File
+    ): Boolean {
+        return try {
+            val (existingBlocks, headerEndOffset) = parseFlacMetadataBlocks(inputFile)
+            if (headerEndOffset == 0) return false
+
+            val retainedBlocks = existingBlocks.filter { it.blockType != 6 }
+
+            FileOutputStream(outputFile).use { fos ->
+                fos.write("fLaC".toByteArray(Charsets.ISO_8859_1))
+
+                for (i in retainedBlocks.indices) {
+                    val block = retainedBlocks[i]
+                    val isLastBlock = (i == retainedBlocks.size - 1)
+                    val headerByte0 = (if (isLastBlock) 0x80 else 0x00) or (block.blockType and 0x7F)
+                    val len = block.blockData.size
+
+                    fos.write(headerByte0)
+                    fos.write((len shr 16 and 0xFF))
+                    fos.write((len shr 8 and 0xFF))
+                    fos.write((len and 0xFF))
+                    fos.write(block.blockData)
+                }
+
+                inputFile.inputStream().use { input ->
+                    var skipped = 0L
+                    while (skipped < headerEndOffset) {
+                        val s = input.skip(headerEndOffset - skipped)
+                        if (s <= 0) break
+                        skipped += s
+                    }
+                    input.copyTo(fos)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    @Suppress("UNUSED", "UnusedPrivateMember")
     private fun removeFlacPicture(
         audioBytes: ByteArray,
         outputFile: File
@@ -268,12 +391,6 @@ object Id3ArtworkEmbedder {
                 if (isLast) break
             }
 
-            val audioPayload = if (offset <= audioBytes.size) {
-                audioBytes.copyOfRange(offset, audioBytes.size)
-            } else {
-                ByteArray(0)
-            }
-
             val retainedBlocks = existingBlocks.filter { it.blockType != 6 }
 
             FileOutputStream(outputFile).use { fos ->
@@ -292,8 +409,8 @@ object Id3ArtworkEmbedder {
                     fos.write(block.blockData)
                 }
 
-                if (audioPayload.isNotEmpty()) {
-                    fos.write(audioPayload)
+                if (offset < audioBytes.size) {
+                    fos.write(audioBytes, offset, audioBytes.size - offset)
                 }
             }
             true
@@ -303,6 +420,26 @@ object Id3ArtworkEmbedder {
         }
     }
 
+    private fun isMp3Header(file: File): Boolean {
+        if (!file.exists() || file.length() < 2) return false
+        return try {
+            file.inputStream().use { input ->
+                val bytes = ByteArray(3)
+                val read = input.read(bytes, 0, 3)
+                if (read >= 3 && bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) {
+                    true
+                } else if (read >= 2 && (bytes[0].toInt() and 0xFF) == 0xFF && (bytes[1].toInt() and 0xE0) == 0xE0) {
+                    true
+                } else {
+                    false
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @Suppress("UNUSED", "UnusedPrivateMember")
     private fun isMp3Header(bytes: ByteArray): Boolean {
         if (bytes.size >= 3 && bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) {
             return true
@@ -310,29 +447,66 @@ object Id3ArtworkEmbedder {
         return bytes.size >= 2 && (bytes[0].toInt() and 0xFF) == 0xFF && (bytes[1].toInt() and 0xE0) == 0xE0
     }
 
+    private fun isFlacHeader(file: File): Boolean {
+        if (!file.exists() || file.length() < 4) return false
+        return try {
+            file.inputStream().use { input ->
+                val bytes = ByteArray(4)
+                val read = input.read(bytes, 0, 4)
+                read >= 4 && bytes[0] == 'f'.code.toByte() && bytes[1] == 'L'.code.toByte() && bytes[2] == 'a'.code.toByte() && bytes[3] == 'C'.code.toByte()
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun isFlacHeader(bytes: ByteArray): Boolean {
         return bytes.size >= 4 && bytes[0] == 'f'.code.toByte() && bytes[1] == 'L'.code.toByte() && bytes[2] == 'a'.code.toByte() && bytes[3] == 'C'.code.toByte()
     }
 
     private fun embedMp3Id3v2Apic(
-        audioBytes: ByteArray,
+        inputFile: File,
         imageBytes: ByteArray,
         outputFile: File
     ): Boolean {
         return try {
-            val apicFrame = buildApicFrame(imageBytes)
+            val fileLength = inputFile.length()
+            if (fileLength == 0L) return false
 
-            val (existingFrames, audioPayload) = Id3TagParser.parseAndExtractAudioPayload(audioBytes)
+            val headerBytes = ByteArray(10)
+            val bytesRead = inputFile.inputStream().use { it.read(headerBytes, 0, 10) }
+            if (bytesRead < 10) return false
 
-            val tagBodyStream = ByteArrayOutputStream()
-            // Retain all existing frames EXCEPT old artwork frames ("APIC", "PIC")
-            for (frame in existingFrames) {
-                if (frame.id != "APIC" && frame.id != "PIC") {
-                    tagBodyStream.write(frame.frameBytes)
-                }
+            val tagSize = if (headerBytes[0] == 'I'.code.toByte() && headerBytes[1] == 'D'.code.toByte() && headerBytes[2] == '3'.code.toByte()) {
+                val synchsafeSize = Id3TagParser.readSynchsafeInt(headerBytes, 6)
+                (10 + synchsafeSize).coerceAtMost(fileLength.toInt())
+            } else {
+                0
             }
 
-            // Append new APIC frame
+            val tagBytes = if (tagSize > 0) {
+                val buffer = ByteArray(tagSize)
+                inputFile.inputStream().use { it.read(buffer, 0, tagSize) }
+                buffer
+            } else {
+                ByteArray(0)
+            }
+
+            val (existingFrames, _) = if (tagBytes.isNotEmpty()) {
+                Id3TagParser.parseId3HeaderAndFrames(tagBytes)
+            } else {
+                Pair(emptyList(), 0)
+            }
+
+            val apicFrame = buildApicFrame(imageBytes)
+
+            val retainedFrames = existingFrames.filter { it.id != "APIC" && it.id != "PIC" }
+
+            val estimatedSize = retainedFrames.sumOf { 10 + it.payload.size } + apicFrame.size + 256
+            val tagBodyStream = ByteArrayOutputStream(estimatedSize)
+            for (frame in retainedFrames) {
+                frame.writeTo(tagBodyStream)
+            }
             tagBodyStream.write(apicFrame)
 
             val tagBodyBytes = tagBodyStream.toByteArray()
@@ -348,7 +522,65 @@ object Id3ArtworkEmbedder {
             FileOutputStream(outputFile).use { fos ->
                 fos.write(id3Header)
                 fos.write(tagBodyBytes)
-                fos.write(audioPayload)
+
+                inputFile.inputStream().use { input ->
+                    if (tagSize > 0) {
+                        var skipped = 0L
+                        while (skipped < tagSize) {
+                            val s = input.skip(tagSize - skipped)
+                            if (s <= 0) break
+                            skipped += s
+                        }
+                    }
+                    input.copyTo(fos)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    @Suppress("UNUSED", "UnusedPrivateMember")
+    private fun embedMp3Id3v2Apic(
+        audioBytes: ByteArray,
+        imageBytes: ByteArray,
+        outputFile: File
+    ): Boolean {
+        return try {
+            val apicFrame = buildApicFrame(imageBytes)
+
+            val (existingFrames, tagSize) = Id3TagParser.parseId3HeaderAndFrames(audioBytes)
+
+            val retainedFrames = existingFrames.filter { it.id != "APIC" && it.id != "PIC" }
+
+            val estimatedSize = retainedFrames.sumOf { 10 + it.payload.size } + apicFrame.size + 256
+            val tagBodyStream = ByteArrayOutputStream(estimatedSize)
+            for (frame in retainedFrames) {
+                frame.writeTo(tagBodyStream)
+            }
+
+            tagBodyStream.write(apicFrame)
+
+            val tagBodyBytes = tagBodyStream.toByteArray()
+            val synchsafeSize = encodeSynchsafeInt(tagBodyBytes.size)
+
+            val id3Header = byteArrayOf(
+                'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(),
+                0x03, 0x00,
+                0x00,
+                synchsafeSize[0], synchsafeSize[1], synchsafeSize[2], synchsafeSize[3]
+            )
+
+            FileOutputStream(outputFile).use { fos ->
+                fos.write(id3Header)
+                fos.write(tagBodyBytes)
+                if (tagSize in 1 until audioBytes.size) {
+                    fos.write(audioBytes, tagSize, audioBytes.size - tagSize)
+                } else if (tagSize == 0) {
+                    fos.write(audioBytes)
+                }
             }
             true
         } catch (e: Exception) {
@@ -388,6 +620,121 @@ object Id3ArtworkEmbedder {
         header.write(0x00)
     }
 
+    private class LocalFlacBlock(
+        val blockType: Int,
+        val blockData: ByteArray
+    )
+
+    private fun parseFlacMetadataBlocks(inputFile: File): Pair<List<LocalFlacBlock>, Int> {
+        val fileLength = inputFile.length()
+        if (fileLength < 4) return Pair(emptyList(), 0)
+
+        val blocks = mutableListOf<LocalFlacBlock>()
+        inputFile.inputStream().use { fis ->
+            val header = ByteArray(4)
+            if (fis.read(header) < 4) return Pair(emptyList(), 0)
+            if (header[0] != 'f'.code.toByte() || header[1] != 'L'.code.toByte() || header[2] != 'a'.code.toByte() || header[3] != 'C'.code.toByte()) {
+                return Pair(emptyList(), 0)
+            }
+
+            var offset = 4
+            while (offset + 4 <= fileLength) {
+                val blockHeader = ByteArray(4)
+                if (fis.read(blockHeader) < 4) break
+                val headerByte0 = blockHeader[0].toInt() and 0xFF
+                val isLast = (headerByte0 and 0x80) != 0
+                val blockType = headerByte0 and 0x7F
+                val len = ((blockHeader[1].toInt() and 0xFF) shl 16) or
+                          ((blockHeader[2].toInt() and 0xFF) shl 8) or
+                          (blockHeader[3].toInt() and 0xFF)
+                offset += 4
+
+                val data = ByteArray(len)
+                var read = 0
+                while (read < len) {
+                    val r = fis.read(data, read, len - read)
+                    if (r <= 0) break
+                    read += r
+                }
+                if (read < len) break
+
+                blocks.add(LocalFlacBlock(blockType, data))
+                offset += len
+
+                if (isLast) break
+            }
+            return Pair(blocks, offset)
+        }
+    }
+
+    private fun embedFlacPicture(
+        inputFile: File,
+        imageBytes: ByteArray,
+        outputFile: File
+    ): Boolean {
+        return try {
+            val mimeType = if (isPng(imageBytes)) "image/png" else "image/jpeg"
+            val mimeBytes = mimeType.toByteArray(Charsets.UTF_8)
+
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, opts)
+            val w = if (opts.outWidth > 0) opts.outWidth else 500
+            val h = if (opts.outHeight > 0) opts.outHeight else 500
+
+            val picBlockDataStream = ByteArrayOutputStream()
+            picBlockDataStream.write(intToFourBytes(3)) // 3 = Front Cover
+            picBlockDataStream.write(intToFourBytes(mimeBytes.size))
+            picBlockDataStream.write(mimeBytes)
+            picBlockDataStream.write(intToFourBytes(0)) // Description length 0
+            picBlockDataStream.write(intToFourBytes(w))
+            picBlockDataStream.write(intToFourBytes(h))
+            picBlockDataStream.write(intToFourBytes(24)) // Color depth
+            picBlockDataStream.write(intToFourBytes(0)) // Indexed color count
+            picBlockDataStream.write(intToFourBytes(imageBytes.size))
+            picBlockDataStream.write(imageBytes)
+
+            val picBlockData = picBlockDataStream.toByteArray()
+
+            val (existingBlocks, headerEndOffset) = parseFlacMetadataBlocks(inputFile)
+            if (headerEndOffset == 0) return false
+
+            val retainedBlocks = existingBlocks.filter { it.blockType != 6 }.toMutableList()
+            retainedBlocks.add(LocalFlacBlock(6, picBlockData))
+
+            FileOutputStream(outputFile).use { fos ->
+                fos.write("fLaC".toByteArray(Charsets.ISO_8859_1))
+
+                for (i in retainedBlocks.indices) {
+                    val block = retainedBlocks[i]
+                    val isLastBlock = (i == retainedBlocks.size - 1)
+                    val headerByte0 = (if (isLastBlock) 0x80 else 0x00) or (block.blockType and 0x7F)
+                    val len = block.blockData.size
+
+                    fos.write(headerByte0)
+                    fos.write((len shr 16 and 0xFF))
+                    fos.write((len shr 8 and 0xFF))
+                    fos.write((len and 0xFF))
+                    fos.write(block.blockData)
+                }
+
+                inputFile.inputStream().use { input ->
+                    var skipped = 0L
+                    while (skipped < headerEndOffset) {
+                        val s = input.skip(headerEndOffset - skipped)
+                        if (s <= 0) break
+                        skipped += s
+                    }
+                    input.copyTo(fos)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    @Suppress("UNUSED", "UnusedPrivateMember")
     private fun embedFlacPicture(
         audioBytes: ByteArray,
         imageBytes: ByteArray,
@@ -444,12 +791,6 @@ object Id3ArtworkEmbedder {
                 if (isLast) break
             }
 
-            val audioPayload = if (offset <= audioBytes.size) {
-                audioBytes.copyOfRange(offset, audioBytes.size)
-            } else {
-                ByteArray(0)
-            }
-
             // Remove existing PICTURE blocks (type 6)
             val retainedBlocks = existingBlocks.filter { it.blockType != 6 }.toMutableList()
             retainedBlocks.add(FlacBlock(6, picBlockData))
@@ -470,8 +811,8 @@ object Id3ArtworkEmbedder {
                     fos.write(block.blockData)
                 }
 
-                if (audioPayload.isNotEmpty()) {
-                    fos.write(audioPayload)
+                if (offset < audioBytes.size) {
+                    fos.write(audioBytes, offset, audioBytes.size - offset)
                 }
             }
             true

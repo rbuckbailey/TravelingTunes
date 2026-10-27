@@ -143,13 +143,15 @@ class AlbumArtDownloader(
             return@runAsBackgroundTask 0
         }
 
-        // Group songs by (artist, album)
-        val albumGroups = allSongs.groupBy { Pair(it.effectiveArtist, it.album) }
+        // Group songs by albumKey
+        val albumGroups = allSongs.groupBy { it.albumKey }
         val missingGroups = mutableListOf<Pair<Pair<String, String>, List<Song>>>()
 
-        for ((key, songs) in albumGroups) {
+        for ((_, songs) in albumGroups) {
             BackgroundTaskGate.checkYieldAndPause()
-            val (artist, album) = key
+            val sample = songs.first()
+            val artist = sample.effectiveAlbumArtist
+            val album = sample.effectiveAlbum
             if (artist.isBlank() || album.isBlank()) continue
 
             // Ignore generic unknown tags
@@ -161,7 +163,7 @@ class AlbumArtDownloader(
             }
 
             if (!hasArt) {
-                missingGroups.add(Pair(key, songs))
+                missingGroups.add(Pair(Pair(artist, album), songs))
             }
         }
 
@@ -870,6 +872,8 @@ class AlbumArtDownloader(
             }
             if (!artFile.exists() || artFile.length() == 0L) return@withContext null
 
+            markCropSettingsSaved(context, artist, album)
+
             val artworkUri = Uri.fromFile(artFile)
             musicDatabase.updateAlbumArtwork(album, artist, artworkUri)
 
@@ -949,6 +953,14 @@ class AlbumArtDownloader(
             val artFile = File(downloadedDir, "art_downloaded_$hashKey.jpg")
             if (artFile.exists()) {
                 artFile.delete()
+            }
+            val origFile = File(downloadedDir, "art_original_$hashKey.jpg")
+            if (origFile.exists()) {
+                origFile.delete()
+            }
+            val cropFlag = File(downloadedDir, "art_cropped_$hashKey.flag")
+            if (cropFlag.exists()) {
+                cropFlag.delete()
             }
             val customFile = File(downloadedDir, "art_custom_$hashKey.jpg")
             if (customFile.exists()) {
@@ -1051,6 +1063,21 @@ class AlbumArtDownloader(
             }
         }
 
+        fun markCropSettingsSaved(context: Context, artist: String, album: String) {
+            try {
+                val hashKey = hashString("$artist-$album")
+                val downloadedDir = File(context.filesDir, "downloaded_art").apply { mkdirs() }
+                File(downloadedDir, "art_cropped_$hashKey.flag").createNewFile()
+                markDownloadedArtUpdated(context, artist, album, true)
+            } catch (_: Exception) {}
+        }
+
+        fun hasCropSettingsSaved(context: Context, artist: String, album: String): Boolean {
+            val hashKey = hashString("$artist-$album")
+            val downloadedDir = File(context.filesDir, "downloaded_art")
+            return File(downloadedDir, "art_cropped_$hashKey.flag").exists()
+        }
+
         fun getDownloadedArtworkFile(context: Context, artist: String, album: String): File? {
             val hashKey = hashString("$artist-$album")
             val keys = downloadedArtHashKeys ?: initDownloadedArtHashKeys(context)
@@ -1059,10 +1086,25 @@ class AlbumArtDownloader(
             val downloadedDir = File(context.filesDir, "downloaded_art")
             val customFile = File(downloadedDir, "art_custom_$hashKey.jpg")
             if (customFile.exists() && customFile.length() > 0L) return customFile
-            val origFile = File(downloadedDir, "art_original_$hashKey.jpg")
-            if (origFile.exists() && origFile.length() > 0L) return origFile
+
+            val cropFlag = File(downloadedDir, "art_cropped_$hashKey.flag")
             val downloadedFile = File(downloadedDir, "art_downloaded_$hashKey.jpg")
-            if (downloadedFile.exists() && downloadedFile.length() > 0L) return downloadedFile
+            val origFile = File(downloadedDir, "art_original_$hashKey.jpg")
+
+            // If Crop settings have been saved, return the cropped artwork (`art_downloaded_$hashKey.jpg`)
+            if (cropFlag.exists() && downloadedFile.exists() && downloadedFile.length() > 0L) {
+                return downloadedFile
+            }
+
+            // If Crop settings have NOT been saved, prefer original oversize artwork (`art_original_$hashKey.jpg`) fitted as-is
+            if (origFile.exists() && origFile.length() > 0L) {
+                return origFile
+            }
+
+            if (downloadedFile.exists() && downloadedFile.length() > 0L) {
+                return downloadedFile
+            }
+
             return null
         }
     }

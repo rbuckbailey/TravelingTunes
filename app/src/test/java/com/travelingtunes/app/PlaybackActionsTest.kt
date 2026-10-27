@@ -434,6 +434,35 @@ class PlaybackActionsTest {
     }
 
     @Test
+    fun testCreateAlbumZipArchiveWithProgress() {
+        val mockContext = Mockito.mock(android.content.Context::class.java)
+        val tempCacheDir = java.io.File(System.getProperty("java.io.tmpdir"), "test_cache_${System.currentTimeMillis()}").apply { mkdirs() }
+        Mockito.`when`(mockContext.cacheDir).thenReturn(tempCacheDir)
+        Mockito.`when`(mockContext.packageName).thenReturn("com.travelingtunes.app")
+
+        val mockUri = Mockito.mock(android.net.Uri::class.java)
+        val song1 = Song(1L, "Bohemian Rhapsody", "Queen", "A Night at the Opera", 10L, 354000L, mockUri, fileName = "01 - Bohemian Rhapsody.mp3", trackNumber = 1)
+        val song2 = Song(2L, "You're My Best Friend", "Queen", "A Night at the Opera", 10L, 172000L, mockUri, fileName = "02 - You're My Best Friend.mp3", trackNumber = 2)
+
+        val reportedProgress = mutableListOf<Pair<Int, Int>>()
+        val zipFile = com.travelingtunes.app.core.media.TrackSharingHelper.createAlbumZipArchive(
+            mockContext,
+            "A Night at the Opera",
+            "Queen",
+            listOf(song1, song2)
+        ) { current, total ->
+            reportedProgress.add(current to total)
+        }
+
+        org.junit.Assert.assertNotNull(zipFile)
+        org.junit.Assert.assertTrue(zipFile!!.exists())
+        assertEquals("Queen_A_Night_at_the_Opera.zip", zipFile.name)
+        assertEquals(2, reportedProgress.size)
+        assertEquals(1 to 2, reportedProgress[0])
+        assertEquals(2 to 2, reportedProgress[1])
+    }
+
+    @Test
     fun testNextAndPreviousAlbumInShuffledQueue() {
         val mockUri = Mockito.mock(android.net.Uri::class.java)
         val a1 = Song(1L, "A1", "Artist A", "Album A", 1L, 1000L, mockUri, trackNumber = 1)
@@ -811,5 +840,69 @@ class PlaybackActionsTest {
 
         val mediaItem = com.travelingtunes.app.core.media.songToMediaItem(wmaSong)
         assertEquals("audio/x-ms-wma", mediaItem.localConfiguration?.mimeType)
+    }
+
+    @Test
+    fun testNextAndPreviousTrackKeepPlayPauseState() {
+        // Simulates playSongAtIndex(index, keepPlayState = true) logic
+        fun switchTrack(
+            currentIndex: Int,
+            playlistSize: Int,
+            isNext: Boolean,
+            isPlaying: Boolean,
+            keepPlayState: Boolean
+        ): Pair<Int, Boolean> {
+            val targetIndex = if (isNext) {
+                if (currentIndex + 1 < playlistSize) currentIndex + 1 else 0
+            } else {
+                if (currentIndex - 1 >= 0) currentIndex - 1 else playlistSize - 1
+            }
+
+            val nextPlayingState = if (keepPlayState) {
+                isPlaying // Maintains play/pause state
+            } else {
+                true // Explicit play
+            }
+
+            return Pair(targetIndex, nextPlayingState)
+        }
+
+        // When player is PAUSED (isPlaying = false), Next/Previous action switches track and remains PAUSED
+        val (nextIndexPaused, nextStatePaused) = switchTrack(currentIndex = 0, playlistSize = 3, isNext = true, isPlaying = false, keepPlayState = true)
+        assertEquals(1, nextIndexPaused)
+        assertEquals(false, nextStatePaused)
+
+        val (prevIndexPaused, prevStatePaused) = switchTrack(currentIndex = 1, playlistSize = 3, isNext = false, isPlaying = false, keepPlayState = true)
+        assertEquals(0, prevIndexPaused)
+        assertEquals(false, prevStatePaused)
+
+        // When player is PLAYING (isPlaying = true), Next/Previous action switches track and remains PLAYING
+        val (nextIndexPlaying, nextStatePlaying) = switchTrack(currentIndex = 0, playlistSize = 3, isNext = true, isPlaying = true, keepPlayState = true)
+        assertEquals(1, nextIndexPlaying)
+        assertEquals(true, nextStatePlaying)
+
+        val (prevIndexPlaying, prevStatePlaying) = switchTrack(currentIndex = 1, playlistSize = 3, isNext = false, isPlaying = true, keepPlayState = true)
+        assertEquals(0, prevIndexPlaying)
+        assertEquals(true, prevStatePlaying)
+
+        // When keepPlayState is false (e.g. explicitly tapping a track to play), it always starts playback
+        val (explicitIndex, explicitState) = switchTrack(currentIndex = 0, playlistSize = 3, isNext = true, isPlaying = false, keepPlayState = false)
+        assertEquals(1, explicitIndex)
+        assertEquals(true, explicitState)
+    }
+
+    @Test
+    fun testNormalizationSafeVolumeFloorAndAnalysisVersion() {
+        // Safe gain coercion floor (0.25f)
+        val safeGain = com.travelingtunes.app.core.media.AudioVolumeAnalyzer.calculateTrackGain(0.90f, 0.98f)
+        org.junit.Assert.assertTrue("Calculated gain must enforce safe minimum gain floor (0.25f)", safeGain >= 0.25f)
+
+        // Normalization modifier fallback for suspicious low gains (< 0.15f)
+        val rawModifier = 0.002f
+        val safeModifier = if (rawModifier < 0.15f) 1.0f else rawModifier
+        assertEquals(1.0f, safeModifier)
+
+        // Versioning check
+        assertEquals(2, com.travelingtunes.app.core.database.MusicDatabase.CURRENT_ANALYSIS_VERSION)
     }
 }

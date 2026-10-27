@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.travelingtunes.app.core.model.ConfigOption
 import com.travelingtunes.app.core.model.GestureAction
 import com.travelingtunes.app.core.model.RadialMenuStyle
 import com.travelingtunes.app.core.model.RepeatMode
@@ -350,8 +351,16 @@ fun RadialMenuOverlay(
                                         iconSize = 22.dp
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
+                                    val itemTitle = if (action == GestureAction.OTHER_OPTION) {
+                                        val optKey = otherOptionKeys.getOrNull(i)
+                                        if (!optKey.isNullOrBlank()) {
+                                            ConfigOption.findByKey(optKey)?.title ?: action.displayName
+                                        } else action.displayName
+                                    } else {
+                                        action.displayName
+                                    }
                                     Text(
-                                        text = action.displayName,
+                                        text = itemTitle,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = if (isHighlighted) FontWeight.ExtraBold else FontWeight.Bold,
                                         color = itemTextColor,
@@ -383,8 +392,17 @@ fun RadialMenuOverlay(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(4.dp)
                     ) {
+                        val centerText = if (selectedAction == GestureAction.OTHER_OPTION) {
+                            val selIdx = selectedIndex
+                            val optKey = selIdx?.let { otherOptionKeys.getOrNull(it) }
+                            if (!optKey.isNullOrBlank()) {
+                                ConfigOption.findByKey(optKey)?.title ?: "Other Option"
+                            } else "Other Option"
+                        } else {
+                            selectedAction?.displayName ?: if (effectiveStyle == RadialMenuStyle.FAN) "Fan Menu" else "Radial Menu"
+                        }
                         Text(
-                            text = selectedAction?.displayName ?: if (effectiveStyle == RadialMenuStyle.FAN) "Fan Menu" else "Radial Menu",
+                            text = centerText,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface,

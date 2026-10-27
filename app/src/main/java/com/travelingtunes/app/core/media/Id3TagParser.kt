@@ -1,6 +1,7 @@
 package com.travelingtunes.app.core.media
 
 import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 
 data class ParsedId3Frame(
     val id: String,
@@ -10,22 +11,26 @@ data class ParsedId3Frame(
     val frameBytes: ByteArray
         get() = toId3v23FrameBytes()
 
-    fun toId3v23FrameBytes(): ByteArray {
-        val bos = ByteArrayOutputStream()
+    fun writeTo(outputStream: OutputStream) {
         val normalizedId = id.padEnd(4, ' ').substring(0, 4)
-        bos.write(normalizedId.toByteArray(Charsets.ISO_8859_1))
+        outputStream.write(normalizedId.toByteArray(Charsets.ISO_8859_1))
         val size = payload.size
-        bos.write((size shr 24 and 0xFF))
-        bos.write((size shr 16 and 0xFF))
-        bos.write((size shr 8 and 0xFF))
-        bos.write((size and 0xFF))
+        outputStream.write((size shr 24 and 0xFF))
+        outputStream.write((size shr 16 and 0xFF))
+        outputStream.write((size shr 8 and 0xFF))
+        outputStream.write((size and 0xFF))
         if (flags.size == 2) {
-            bos.write(flags)
+            outputStream.write(flags)
         } else {
-            bos.write(0x00)
-            bos.write(0x00)
+            outputStream.write(0x00)
+            outputStream.write(0x00)
         }
-        bos.write(payload)
+        outputStream.write(payload)
+    }
+
+    fun toId3v23FrameBytes(): ByteArray {
+        val bos = ByteArrayOutputStream(10 + payload.size)
+        writeTo(bos)
         return bos.toByteArray()
     }
 
@@ -68,20 +73,24 @@ object Id3TagParser {
     )
 
     fun parseAndExtractAudioPayload(audioBytes: ByteArray): Pair<List<ParsedId3Frame>, ByteArray> {
+        val (frames, tagSize) = parseId3HeaderAndFrames(audioBytes)
+        val audioPayload = if (tagSize in 1 until audioBytes.size) {
+            audioBytes.copyOfRange(tagSize, audioBytes.size)
+        } else {
+            audioBytes
+        }
+        return Pair(frames, audioPayload)
+    }
+
+    fun parseId3HeaderAndFrames(audioBytes: ByteArray): Pair<List<ParsedId3Frame>, Int> {
         if (audioBytes.size < 10 || audioBytes[0] != 'I'.code.toByte() || audioBytes[1] != 'D'.code.toByte() || audioBytes[2] != '3'.code.toByte()) {
-            return Pair(emptyList(), audioBytes)
+            return Pair(emptyList(), 0)
         }
 
         val version = audioBytes[3].toInt() and 0xFF
         val flags = audioBytes[5].toInt() and 0xFF
         val synchsafeSize = readSynchsafeInt(audioBytes, 6)
         val tagSize = (10 + synchsafeSize).coerceAtMost(audioBytes.size)
-
-        val audioPayload = if (tagSize in 1 until audioBytes.size) {
-            audioBytes.copyOfRange(tagSize, audioBytes.size)
-        } else {
-            audioBytes
-        }
 
         var offset = 10
 
@@ -160,10 +169,10 @@ object Id3TagParser {
             offset += headerSize + framePayloadSize
         }
 
-        return Pair(frames, audioPayload)
+        return Pair(frames, tagSize)
     }
 
-    private fun readSynchsafeInt(bytes: ByteArray, offset: Int): Int {
+    fun readSynchsafeInt(bytes: ByteArray, offset: Int): Int {
         val b1 = bytes[offset].toInt() and 0x7F
         val b2 = bytes[offset + 1].toInt() and 0x7F
         val b3 = bytes[offset + 2].toInt() and 0x7F

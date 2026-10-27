@@ -34,6 +34,16 @@ data class AlbumArtBrowserInfo(
     val artType: ArtworkType,
 )
 
+data class VolumeBatchItem(
+    val songId: Long,
+    val avgVolume: Float,
+    val peakVolume: Float,
+    val trackGain: Float,
+    val albumGain: Float = 1.0f,
+    val channelCorrelation: Float = 1.0f,
+    val recommendedCrossfeed: Float = 0.0f
+)
+
 data class DownloadedAlbumArtInfo(
     val album: String,
     val artist: String,
@@ -55,7 +65,7 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
 
     companion object {
         private const val DATABASE_NAME = "traveling_tunes_music.db"
-        private const val DATABASE_VERSION = 4
+        private const val DATABASE_VERSION = 5
 
         private const val TABLE_SONGS = "songs"
         private const val TABLE_CDDB_OVERRIDES = "cddb_overrides"
@@ -81,9 +91,14 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
         private const val COL_ALBUM_GAIN = "album_gain"
         private const val COL_ALBUM_ARTIST = "album_artist"
         private const val COL_LAST_MODIFIED = "last_modified"
+        private const val COL_CHANNEL_CORRELATION = "channel_correlation"
+        private const val COL_RECOMMENDED_CROSSFEED = "recommended_crossfeed"
+        private const val COL_CUSTOM_CROSSFEED = "custom_crossfeed"
 
         private const val COL_SONG_ID = "song_id"
         private const val COL_CDDB_ID = "cddb_id"
+
+        const val CURRENT_ANALYSIS_VERSION = 2
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -109,7 +124,11 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
                 $COL_TRACK_GAIN REAL NOT NULL DEFAULT 1.0,
                 $COL_ALBUM_GAIN REAL NOT NULL DEFAULT 1.0,
                 $COL_ALBUM_ARTIST TEXT NOT NULL DEFAULT '',
-                $COL_LAST_MODIFIED INTEGER NOT NULL DEFAULT 0
+                $COL_LAST_MODIFIED INTEGER NOT NULL DEFAULT 0,
+                $COL_CHANNEL_CORRELATION REAL NOT NULL DEFAULT -999.0,
+                $COL_RECOMMENDED_CROSSFEED REAL NOT NULL DEFAULT 0.0,
+                $COL_CUSTOM_CROSSFEED REAL NOT NULL DEFAULT -1.0,
+                analysis_version INTEGER NOT NULL DEFAULT 1
             )
         """.trimIndent()
         db.execSQL(createSongsTable)
@@ -138,6 +157,16 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
         ensureColumnExists(db, TABLE_SONGS, COL_TRACK_GAIN, "REAL NOT NULL DEFAULT 1.0")
         ensureColumnExists(db, TABLE_SONGS, COL_ALBUM_GAIN, "REAL NOT NULL DEFAULT 1.0")
         ensureColumnExists(db, TABLE_SONGS, COL_LAST_MODIFIED, "INTEGER NOT NULL DEFAULT 0")
+        ensureColumnExists(db, TABLE_SONGS, COL_CHANNEL_CORRELATION, "REAL NOT NULL DEFAULT -999.0")
+        ensureColumnExists(db, TABLE_SONGS, COL_RECOMMENDED_CROSSFEED, "REAL NOT NULL DEFAULT 0.0")
+        ensureColumnExists(db, TABLE_SONGS, COL_CUSTOM_CROSSFEED, "REAL NOT NULL DEFAULT -1.0")
+        ensureColumnExists(db, TABLE_SONGS, "analysis_version", "INTEGER NOT NULL DEFAULT 1")
+
+        try {
+            db.execSQL("UPDATE $TABLE_SONGS SET $COL_CHANNEL_CORRELATION = -999.0 WHERE $COL_CHANNEL_CORRELATION = 1.0 AND $COL_RECOMMENDED_CROSSFEED = 0.0")
+            // Reset old version-1 analyzed songs so they get re-analyzed by the new multi-segment scanner
+            db.execSQL("UPDATE $TABLE_SONGS SET $COL_AVG_VOLUME = 0.0, $COL_PEAK_VOLUME = 0.0, $COL_TRACK_GAIN = 1.0, $COL_ALBUM_GAIN = 1.0, $COL_CHANNEL_CORRELATION = -999.0, $COL_RECOMMENDED_CROSSFEED = 0.0, analysis_version = $CURRENT_ANALYSIS_VERSION WHERE analysis_version < $CURRENT_ANALYSIS_VERSION")
+        } catch (_: Exception) {}
     }
 
     private fun ensureColumnExists(db: SQLiteDatabase, table: String, column: String, columnDef: String) {
@@ -174,6 +203,11 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
             try {
                 db.execSQL("ALTER TABLE $TABLE_SONGS ADD COLUMN $COL_ALBUM_ARTIST TEXT NOT NULL DEFAULT ''")
             } catch (_: Exception) {}
+        } else if (oldVersion < 5) {
+            try {
+                db.execSQL("ALTER TABLE $TABLE_SONGS ADD COLUMN $COL_CHANNEL_CORRELATION REAL NOT NULL DEFAULT -999.0")
+                db.execSQL("ALTER TABLE $TABLE_SONGS ADD COLUMN $COL_RECOMMENDED_CROSSFEED REAL NOT NULL DEFAULT 0.0")
+            } catch (_: Exception) {}
         }
     }
 
@@ -204,6 +238,9 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
                     put(COL_ALBUM_GAIN, song.albumGain)
                     put(COL_ALBUM_ARTIST, song.albumArtist)
                     put(COL_LAST_MODIFIED, song.lastModified)
+                    put(COL_CHANNEL_CORRELATION, song.channelCorrelation)
+                    put(COL_RECOMMENDED_CROSSFEED, song.recommendedCrossfeed)
+                    put(COL_CUSTOM_CROSSFEED, song.customCrossfeed)
                 }
                 db.insertWithOnConflict(TABLE_SONGS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -395,19 +432,22 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
     }
 
     suspend fun getSongsByAlbumAndArtist(albumName: String, artistName: String): List<Song> = withContext(Dispatchers.IO) {
-        val db = readableDatabase
-        val cursor = db.rawQuery(
-            "SELECT * FROM $TABLE_SONGS WHERE $COL_ALBUM = ? AND $COL_ARTIST = ? ORDER BY CASE WHEN $COL_DISC_NUMBER > 0 THEN $COL_DISC_NUMBER ELSE 999999 END ASC, CASE WHEN $COL_TRACK_NUMBER > 0 THEN $COL_TRACK_NUMBER ELSE 999999 END ASC, $COL_TITLE COLLATE NOCASE ASC",
-            arrayOf(albumName, artistName)
-        )
-        cursor.use { c ->
-            val songs = ArrayList<Song>(c.count.coerceAtLeast(0))
-            val idx = SongColumnIndices(c)
-            while (c.moveToNext()) {
-                songs.add(cursorToSong(c, idx))
-            }
-            songs
+        val all = getAllSongs()
+        val matched = all.filter { song ->
+            (song.effectiveAlbum.equals(albumName, ignoreCase = true) || song.album.equals(albumName, ignoreCase = true)) &&
+            (song.effectiveAlbumArtist.equals(artistName, ignoreCase = true) || song.artist.equals(artistName, ignoreCase = true) || song.albumArtist.equals(artistName, ignoreCase = true) || song.folderName.equals(artistName, ignoreCase = true))
         }
+        if (matched.isNotEmpty()) {
+            matched
+        } else {
+            all.filter { song ->
+                song.effectiveAlbum.equals(albumName, ignoreCase = true) || song.album.equals(albumName, ignoreCase = true)
+            }
+        }
+    }
+
+    suspend fun getSongsByAlbumKey(albumKey: String): List<Song> = withContext(Dispatchers.IO) {
+        getAllSongs().filter { it.albumKey == albumKey }
     }
 
     suspend fun getAllSongs(): List<Song> = withContext(Dispatchers.IO) {
@@ -502,49 +542,32 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
     }
 
     suspend fun getAllAlbumsWithArtInfo(): List<AlbumArtBrowserInfo> = withContext(Dispatchers.IO) {
-        val albums = mutableListOf<AlbumArtBrowserInfo>()
-        val db = readableDatabase
-        val sql = """
-            SELECT $COL_ALBUM, $COL_ARTIST, COUNT(*) as song_count, MAX($COL_ARTWORK_URI) as art_uri
-            FROM $TABLE_SONGS
-            GROUP BY $COL_ALBUM, $COL_ARTIST
-            ORDER BY $COL_ALBUM ASC
-        """.trimIndent()
-        val cursor = db.rawQuery(sql, null)
-        cursor.use { c ->
-            while (c.moveToNext()) {
-                val album = c.getString(0)
-                val artist = c.getString(1)
-                val count = c.getInt(2)
-                val artStr = c.getString(3)
-                var artUri = artStr?.toUri()
-
-                var type = classifyArtworkType(artUri)
-                if (type == ArtworkType.MISSING) {
-                    val songs = getSongsByAlbumAndArtist(album, artist)
-                    val sample = songs.firstOrNull()
-                    if (sample != null) {
-                        if (sample.artworkUri != null) {
-                            artUri = sample.artworkUri
-                            type = classifyArtworkType(artUri)
-                        } else {
-                            val mmr = android.media.MediaMetadataRetriever()
-                            try {
-                                mmr.setDataSource(context, sample.contentUri)
-                                if (mmr.embeddedPicture != null) {
-                                    type = ArtworkType.EMBEDDED
-                                }
-                            } catch (_: Exception) {
-                            } finally {
-                                try { mmr.release() } catch (_: Exception) {}
-                            }
-                        }
+        val allSongs = getAllSongs()
+        val groups = allSongs.groupBy { it.albumKey }
+        groups.values.map { songs ->
+            val sample = songs.first()
+            var artUri = songs.mapNotNull { it.artworkUri }.firstOrNull()
+            var type = classifyArtworkType(artUri)
+            if (type == ArtworkType.MISSING) {
+                val mmr = android.media.MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(context, sample.contentUri)
+                    if (mmr.embeddedPicture != null) {
+                        type = ArtworkType.EMBEDDED
                     }
+                } catch (_: Exception) {
+                } finally {
+                    try { mmr.release() } catch (_: Exception) {}
                 }
-                albums.add(AlbumArtBrowserInfo(album, artist, count, artUri, type))
             }
-        }
-        albums
+            AlbumArtBrowserInfo(
+                album = sample.effectiveAlbum,
+                artist = sample.effectiveAlbumArtist,
+                songCount = songs.size,
+                artworkUri = artUri,
+                artType = type
+            )
+        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.album })
     }
 
     @Suppress("unused", "UNUSED_PARAMETER")
@@ -586,28 +609,18 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
     }
 
     suspend fun getAlbums(): List<AlbumInfo> = withContext(Dispatchers.IO) {
-        val albums = mutableListOf<AlbumInfo>()
-        val db = readableDatabase
-        val sql = """
-            SELECT $COL_ALBUM, $COL_ARTIST, COUNT(*) as song_count, MAX($COL_ARTWORK_URI) as art_uri, MAX($COL_ALBUM_ARTIST) as album_artist
-            FROM $TABLE_SONGS 
-            GROUP BY $COL_ALBUM, $COL_ARTIST
-            ORDER BY $COL_ALBUM ASC
-        """.trimIndent()
-        val cursor = db.rawQuery(sql, null)
-        cursor.use { c ->
-            while (c.moveToNext()) {
-                val album = c.getString(0)
-                val trackArtist = c.getString(1)
-                val count = c.getInt(2)
-                val artStr = c.getString(3)
-                val albumArtistStr = if (c.columnCount > 4) c.getString(4) else null
-                val artist = if (!albumArtistStr.isNullOrBlank()) albumArtistStr else trackArtist
-                val artUri = artStr?.toUri()
-                albums.add(AlbumInfo(album, artist, count, artUri))
-            }
-        }
-        albums
+        val allSongs = getAllSongs()
+        val groups = allSongs.groupBy { it.albumKey }
+        groups.values.map { songs ->
+            val sample = songs.first()
+            val artworkUri = songs.mapNotNull { it.artworkUri }.firstOrNull()
+            AlbumInfo(
+                name = sample.effectiveAlbum,
+                artist = sample.effectiveAlbumArtist,
+                songCount = songs.size,
+                artworkUri = artworkUri
+            )
+        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }
 
     suspend fun getGenres(): List<String> = withContext(Dispatchers.IO) {
@@ -660,12 +673,53 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
         com.travelingtunes.app.core.media.AudioVolumeAnalyzer.calculateNormalizationSummary(songs, settings)
     }
 
+    suspend fun getPendingVolumeAnalysisSongs(): List<Song> = withContext(Dispatchers.IO) {
+        val songs = mutableListOf<Song>()
+        val db = readableDatabase
+        val query = "SELECT * FROM $TABLE_SONGS WHERE $COL_AVG_VOLUME <= 0.0001 OR $COL_CHANNEL_CORRELATION <= -900.0 OR analysis_version < $CURRENT_ANALYSIS_VERSION"
+        val cursor = db.rawQuery(query, null)
+        cursor.use { c ->
+            val idx = SongColumnIndices(c)
+            while (c.moveToNext()) {
+                songs.add(cursorToSong(c, idx))
+            }
+        }
+        songs
+    }
+
+    suspend fun updateSongVolumeAnalysisBatch(
+        items: List<VolumeBatchItem>
+    ) = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (item in items) {
+                val cv = ContentValues().apply {
+                    put(COL_AVG_VOLUME, item.avgVolume)
+                    put(COL_PEAK_VOLUME, item.peakVolume)
+                    put(COL_TRACK_GAIN, item.trackGain)
+                    put(COL_ALBUM_GAIN, item.albumGain)
+                    put(COL_CHANNEL_CORRELATION, item.channelCorrelation)
+                    put(COL_RECOMMENDED_CROSSFEED, item.recommendedCrossfeed)
+                    put("analysis_version", CURRENT_ANALYSIS_VERSION)
+                }
+                db.update(TABLE_SONGS, cv, "$COL_ID = ?", arrayOf(item.songId.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     suspend fun updateSongVolumeAnalysis(
         songId: Long,
         avgVolume: Float,
         peakVolume: Float,
         trackGain: Float,
-        albumGain: Float = 1f
+        albumGain: Float = 1f,
+        channelCorrelation: Float = 1.0f,
+        recommendedCrossfeed: Float = 0.0f
     ) = withContext(Dispatchers.IO) {
         val db = writableDatabase
         val cv = ContentValues().apply {
@@ -673,6 +727,9 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
             put(COL_PEAK_VOLUME, peakVolume)
             put(COL_TRACK_GAIN, trackGain)
             put(COL_ALBUM_GAIN, albumGain)
+            put(COL_CHANNEL_CORRELATION, channelCorrelation)
+            put(COL_RECOMMENDED_CROSSFEED, recommendedCrossfeed)
+            put("analysis_version", CURRENT_ANALYSIS_VERSION)
         }
         db.update(TABLE_SONGS, cv, "$COL_ID = ?", arrayOf(songId.toString()))
     }
@@ -692,6 +749,49 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
             "$COL_ALBUM = ? AND $COL_ARTIST = ?",
             arrayOf(albumName, artistName)
         )
+    }
+
+    suspend fun updateAlbumCrossfeed(
+        albumName: String,
+        artistName: String,
+        crossfeedAmount: Float
+    ) = withContext(Dispatchers.IO) {
+        val db = writableDatabase
+        val songsInAlbum = getSongsByAlbumAndArtist(albumName, artistName)
+        if (songsInAlbum.isEmpty()) return@withContext
+        db.beginTransaction()
+        try {
+            for (song in songsInAlbum) {
+                val cv = ContentValues().apply {
+                    put(COL_CUSTOM_CROSSFEED, crossfeedAmount.coerceIn(0.0f, 1.0f))
+                }
+                db.update(TABLE_SONGS, cv, "$COL_ID = ?", arrayOf(song.id.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    suspend fun resetAlbumCrossfeedToAuto(
+        albumName: String,
+        artistName: String
+    ) = withContext(Dispatchers.IO) {
+        val db = writableDatabase
+        val songsInAlbum = getSongsByAlbumAndArtist(albumName, artistName)
+        if (songsInAlbum.isEmpty()) return@withContext
+        db.beginTransaction()
+        try {
+            for (song in songsInAlbum) {
+                val cv = ContentValues().apply {
+                    put(COL_CUSTOM_CROSSFEED, -1.0f)
+                }
+                db.update(TABLE_SONGS, cv, "$COL_ID = ?", arrayOf(song.id.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     private class SongColumnIndices(c: android.database.Cursor) {
@@ -716,6 +816,9 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
         val albumGain = c.getColumnIndex(COL_ALBUM_GAIN)
         val albumArtist = c.getColumnIndex(COL_ALBUM_ARTIST)
         val lastModified = c.getColumnIndex(COL_LAST_MODIFIED)
+        val channelCorrelation = c.getColumnIndex(COL_CHANNEL_CORRELATION)
+        val recommendedCrossfeed = c.getColumnIndex(COL_RECOMMENDED_CROSSFEED)
+        val customCrossfeed = c.getColumnIndex(COL_CUSTOM_CROSSFEED)
     }
 
     private fun cursorToSong(c: android.database.Cursor, idx: SongColumnIndices = SongColumnIndices(c)): Song {
@@ -749,6 +852,9 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
         val albumGain = if (idx.albumGain != -1) c.getFloat(idx.albumGain) else 1f
         val albumArtist = if (idx.albumArtist != -1) c.getString(idx.albumArtist) ?: "" else ""
         val lastModified = if (idx.lastModified != -1) c.getLong(idx.lastModified) else 0L
+        val channelCorrelation = if (idx.channelCorrelation != -1) c.getFloat(idx.channelCorrelation) else -999.0f
+        val recommendedCrossfeed = if (idx.recommendedCrossfeed != -1) c.getFloat(idx.recommendedCrossfeed) else 0.0f
+        val customCrossfeed = if (idx.customCrossfeed != -1) c.getFloat(idx.customCrossfeed) else -1.0f
 
         return Song(
             id = id,
@@ -771,7 +877,10 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
             trackGain = trackGain,
             albumGain = albumGain,
             albumArtist = albumArtist,
-            lastModified = lastModified
+            lastModified = lastModified,
+            channelCorrelation = channelCorrelation,
+            recommendedCrossfeed = recommendedCrossfeed,
+            customCrossfeed = customCrossfeed
         )
     }
 }

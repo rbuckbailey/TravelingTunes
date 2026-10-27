@@ -194,6 +194,7 @@ fun SongPickerBottomSheet(
     if (shareTunesSong != null) {
         ShareTunesDialog(
             song = shareTunesSong,
+            musicDatabase = musicDatabase,
             onDismissRequest = { shareTunesSong = null },
             onShare = { scope, format ->
                 val targetSong = shareTunesSong ?: return@ShareTunesDialog
@@ -294,11 +295,12 @@ fun SongPickerBottomSheet(
                 }
                 val albumMap = artistSongs.groupBy { it.albumKey }
                 val albums = albumMap.map { (_, songs) ->
+                    val sample = songs.firstOrNull()
                     AlbumInfo(
-                        name = songs.firstOrNull()?.album ?: "Unknown Album",
+                        name = sample?.effectiveAlbum ?: "Music",
                         artist = selectedArtist!!,
                         songCount = songs.size,
-                        artworkUri = songs.firstOrNull()?.artworkUri,
+                        artworkUri = sample?.artworkUri,
                     )
                 }
                 albumsList = if (searchQuery.isBlank()) albums else albums.filter { it.name.contains(searchQuery, ignoreCase = true) }
@@ -337,11 +339,12 @@ fun SongPickerBottomSheet(
                             }
                         } else {
                             currentPlaylist.groupBy { it.albumKey }.map { (_, songs) ->
+                                val sample = songs.firstOrNull()
                                 AlbumInfo(
-                                    name = songs.firstOrNull()?.album ?: "Unknown Album",
-                                    artist = songs.firstOrNull()?.effectiveArtist ?: "Unknown Artist",
+                                    name = sample?.effectiveAlbum ?: "Music",
+                                    artist = sample?.effectiveAlbumArtist ?: "Music",
                                     songCount = songs.size,
-                                    artworkUri = songs.firstOrNull()?.artworkUri
+                                    artworkUri = sample?.artworkUri
                                 )
                             }
                         }

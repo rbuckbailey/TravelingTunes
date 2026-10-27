@@ -78,19 +78,55 @@ class AlbumOrderingAndShuffleTest {
 
     @Test
     fun testSameAlbumNameDifferentArtist_DifferentAlbumKeys() {
-        val s1 = Song(1L, "Song 1", "Artist A", "Greatest Hits", 0L, 1000L, mockUri, trackNumber = 1)
-        val s2 = Song(2L, "Song 1", "Artist B", "Greatest Hits", 0L, 1000L, mockUri, trackNumber = 1)
+        val s1 = Song(1L, "Song 1", "Artist A", "Greatest Hits", 0L, 1000L, mockUri, trackNumber = 1, folderPath = "Music/ArtistA/GreatestHits")
+        val s2 = Song(2L, "Song 1", "Artist B", "Greatest Hits", 0L, 1000L, mockUri, trackNumber = 1, folderPath = "Music/ArtistB/GreatestHits")
 
         org.junit.Assert.assertNotEquals(getAlbumKey(s1), getAlbumKey(s2))
     }
 
     @Test
     fun testAlbumArtistPreferredOverArtistForAlbumKey() {
-        val s1 = Song(1L, "Song 1", "Feature Artist A", "Compilation Album", 0L, 1000L, mockUri, albumArtist = "Various Artists")
-        val s2 = Song(2L, "Song 2", "Feature Artist B", "Compilation Album", 0L, 1000L, mockUri, albumArtist = "Various Artists")
+        val s1 = Song(1L, "Song 1", "Feature Artist A", "Compilation Album", 0L, 1000L, mockUri, albumArtist = "Various Artists", folderPath = "Music/Compilations")
+        val s2 = Song(2L, "Song 2", "Feature Artist B", "Compilation Album", 0L, 1000L, mockUri, albumArtist = "Various Artists", folderPath = "Music/Compilations")
 
         assertEquals(s1.albumKey, s2.albumKey)
-        assertEquals("various artists - compilation album", s1.albumKey)
+        assertEquals("music/compilations|various artists|compilation album", s1.albumKey)
+    }
+
+    @Test
+    fun testSameFolderVaryingTrackArtistsNoAlbumArtist_SameAlbumKey() {
+        val s1 = Song(1L, "Track 1", "Artist A", "Summer Hits", 0L, 1000L, mockUri, albumArtist = "", folderPath = "Music/SummerHits")
+        val s2 = Song(2L, "Track 2", "Artist B", "Summer Hits", 0L, 1000L, mockUri, albumArtist = "", folderPath = "Music/SummerHits")
+
+        assertEquals(s1.albumKey, s2.albumKey)
+        assertEquals("music/summerhits|summerhits|summer hits", s1.albumKey)
+    }
+
+    @Test
+    fun testMultiDiscSubfoldersGroupedUnderParentAlbum() {
+        val s1 = Song(1L, "Disc 1 Track 1", "Pink Floyd", "The Wall", 0L, 1000L, mockUri, albumArtist = "Pink Floyd", folderPath = "Rock/Pink Floyd/The Wall/Disc 1", discNumber = 1, trackNumber = 1)
+        val s2 = Song(2L, "Disc 2 Track 1", "Pink Floyd", "The Wall", 0L, 1000L, mockUri, albumArtist = "Pink Floyd", folderPath = "Rock/Pink Floyd/The Wall/Disc 2", discNumber = 2, trackNumber = 1)
+
+        assertEquals("Rock/Pink Floyd/The Wall", s1.albumGroupFolder)
+        assertEquals("Rock/Pink Floyd/The Wall", s2.albumGroupFolder)
+        assertEquals(s1.albumKey, s2.albumKey)
+    }
+
+    @Test
+    fun testDifferentFoldersSameTags_DifferentAlbumKeys() {
+        val s1 = Song(1L, "Song 1", "Eagles", "Greatest Hits", 0L, 1000L, mockUri, albumArtist = "Eagles", folderPath = "Music/Eagles/GreatestHits")
+        val s2 = Song(2L, "Song 1", "Eagles", "Greatest Hits", 0L, 1000L, mockUri, albumArtist = "Eagles", folderPath = "Music/Backup/Eagles/GreatestHits")
+
+        org.junit.Assert.assertNotEquals(s1.albumKey, s2.albumKey)
+    }
+
+    @Test
+    fun testUnknownAlbumName_UsesFolderName() {
+        val s1 = Song(1L, "Track 1", "Artist A", "Unknown", 0L, 1000L, mockUri, albumArtist = "", folderPath = "Music/Rock/AwesomeBand")
+
+        assertEquals("AwesomeBand", s1.effectiveAlbum)
+        assertEquals("AwesomeBand", s1.effectiveAlbumArtist)
+        assertEquals("music/rock/awesomeband|awesomeband|awesomeband", s1.albumKey)
     }
 
     @Test

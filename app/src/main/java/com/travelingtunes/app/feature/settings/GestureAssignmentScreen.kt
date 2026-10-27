@@ -698,21 +698,7 @@ fun GestureSubmenuContent(
                 }
             } else {
                 visibleSections.forEach { (sectionTitle, triggers) ->
-                    item(key = "header_$sectionTitle") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Text(
-                                text = sectionTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                    items(triggers, key = { "${sectionTitle}_${it.name}" }) { trigger ->
+                    itemsIndexed(triggers, key = { index, trigger -> "${sectionTitle}_${trigger.name}_$index" }) { _, trigger ->
                         val currentBinding = gestureBindings[trigger] ?: GestureBinding(
                             trigger = trigger,
                             action = GestureAction.fromKey(trigger.defaultActionKey),
@@ -1430,15 +1416,8 @@ fun ConfigOptionPickerDialog(
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
 
-                            // Grouped items (Appearance: Titles, Art, HUD, Colors)
-                            groupedSubmenus.forEach { (groupName, submenus) ->
-                                Text(
-                                    text = groupName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp)
-                                )
+                            // Grouped items
+                            groupedSubmenus.forEach { (_, submenus) ->
                                 submenus.forEach { submenu ->
                                     SubmenuCategoryCard(
                                         submenu = submenu,
@@ -1464,14 +1443,7 @@ fun ConfigOptionPickerDialog(
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
                         ) {
-                            sections.forEach { (sectionName, options) ->
-                                Text(
-                                    text = sectionName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 4.dp)
-                                )
+                            sections.forEach { (_, options) ->
                                 options.forEach { option ->
                                     val isSelected = option.key == initialKey
                                     Card(

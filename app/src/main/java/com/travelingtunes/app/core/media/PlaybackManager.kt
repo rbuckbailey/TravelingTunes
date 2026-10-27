@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.travelingtunes.app.core.database.MusicDatabase
 import com.travelingtunes.app.core.datastore.SettingsDataStore
+import com.travelingtunes.app.core.model.CrossfeedMode
 import com.travelingtunes.app.core.model.GestureAction
 import com.travelingtunes.app.core.model.NormalizationMode
 import com.travelingtunes.app.core.model.RepeatMode
@@ -29,8 +30,8 @@ import kotlinx.coroutines.withContext
 @OptIn(UnstableApi::class)
 class PlaybackManager(
     context: Context,
-    private val settingsDataStore: SettingsDataStore? = null,
-    private val musicDatabase: MusicDatabase? = null
+    val settingsDataStore: SettingsDataStore? = null,
+    val musicDatabase: MusicDatabase? = null
 ) {
     private val context: Context = context.applicationContext
 
@@ -132,6 +133,16 @@ class PlaybackManager(
     private val _actionHudText = MutableStateFlow<String?>(null)
     val actionHudText: StateFlow<String?> = _actionHudText.asStateFlow()
 
+    fun showActionHud(text: String) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                showActionHud(text)
+            }
+            return
+        }
+        _actionHudText.value = text
+    }
+
     private val _currentRating = MutableStateFlow(0) // 0 to 5 stars
     val currentRating: StateFlow<Int> = _currentRating.asStateFlow()
 
@@ -154,6 +165,9 @@ class PlaybackManager(
 
     private val _normalizationMode = MutableStateFlow(NormalizationMode.ALBUM)
     val normalizationMode: StateFlow<NormalizationMode> = _normalizationMode.asStateFlow()
+
+    private val _crossfeedMode = MutableStateFlow(CrossfeedMode.AUTO_DETECT)
+    val crossfeedMode: StateFlow<CrossfeedMode> = _crossfeedMode.asStateFlow()
 
     private val _lastMediaItemTransitionReason = MutableStateFlow<Int>(Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
     val lastMediaItemTransitionReason: StateFlow<Int> = _lastMediaItemTransitionReason.asStateFlow()
@@ -214,6 +228,11 @@ class PlaybackManager(
 
             _durationMs.value = try { p.duration.coerceAtLeast(0L) } catch (_: Exception) { 0L }
             applyNormalizationModifier(_currentSong.value)
+            applyCrossfeedModifier(_currentSong.value)
+            try {
+                MusicPlaybackService.finishRealtimeAnalysis()
+                _currentSong.value?.let { MusicPlaybackService.startRealtimeAnalysis(it.id) }
+            } catch (_: Exception) {}
             persistCurrentPlaybackState(debounceMs = 0L)
             android.util.Log.d("PlaybackManager", "onMediaItemTransition: title='${_currentSong.value?.title}', reason=$reason, index=$currentIndex")
         }
@@ -344,25 +363,74 @@ class PlaybackManager(
                     applyNormalizationModifier()
                 }
             }
+            scope.launch {
+                settingsDataStore.normalizationSettingsFlow.collect { normSettings ->
+                    _crossfeedMode.value = normSettings.crossfeedMode
+                    applyCrossfeedModifier()
+                }
+            }
         }
         _player.addListener(playerListener)
         launchTicker()
     }
 
     fun applyNormalizationModifier(song: Song? = _currentSong.value, mode: NormalizationMode = _normalizationMode.value) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                applyNormalizationModifier(song, mode)
+            }
+            return
+        }
         val p = player
         if (song == null) {
             try { p.volume = 1.0f } catch (_: Exception) {}
             return
         }
-        val modifier = when (mode) {
+        val rawModifier = when (mode) {
             NormalizationMode.ALBUM -> if (song.albumGain > 0.001f) song.albumGain else 1.0f
             NormalizationMode.TRACK -> if (song.trackGain > 0.001f) song.trackGain else 1.0f
             NormalizationMode.OFF -> 1.0f
         }
+        val safeModifier = if (rawModifier < 0.15f) 1.0f else rawModifier
         try {
-            p.volume = modifier.coerceIn(0.0f, 2.0f)
+            p.volume = safeModifier.coerceIn(0.25f, 2.0f)
         } catch (_: Exception) {}
+    }
+
+    fun applyCrossfeedModifier(song: Song? = _currentSong.value, mode: CrossfeedMode = _crossfeedMode.value) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                applyCrossfeedModifier(song, mode)
+            }
+            return
+        }
+        if (song == null) {
+            MusicPlaybackService.setCrossfeedAmount(0.0f)
+            return
+        }
+        val amount = when (mode) {
+            CrossfeedMode.OFF -> if (song.customCrossfeed >= 0.0f) song.customCrossfeed else 0.0f
+            CrossfeedMode.AUTO_DETECT -> song.effectiveCrossfeed
+            CrossfeedMode.ALWAYS_LOW -> 0.10f
+            CrossfeedMode.ALWAYS_MEDIUM -> 0.20f
+            CrossfeedMode.ALWAYS_HIGH -> 0.30f
+            CrossfeedMode.ALWAYS_STRONG -> 0.50f
+            CrossfeedMode.FULL_MONO -> 1.0f
+        }
+        MusicPlaybackService.setCrossfeedAmount(amount)
+        android.util.Log.d("PlaybackManager", "applyCrossfeedModifier: mode=$mode, amount=$amount, song='${song.title}', recCrossfeed=${song.recommendedCrossfeed}, correlation=${song.channelCorrelation}")
+    }
+
+    fun updateCurrentSongInRealtime(updatedSong: Song) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                updateCurrentSongInRealtime(updatedSong)
+            }
+            return
+        }
+        _currentSong.value = updatedSong
+        applyNormalizationModifier(updatedSong)
+        applyCrossfeedModifier(updatedSong)
     }
 
     private fun launchTicker() {
@@ -802,18 +870,27 @@ class PlaybackManager(
         return ok
     }
 
-    fun playSongAtIndex(index: Int) {
+    fun playSongAtIndex(index: Int, keepPlayState: Boolean = false) {
         stopWmaPlayer()
         val playlist = _currentPlaylist.value
-        android.util.Log.d("PlaybackManager", "playSongAtIndex: index=$index, playlistSize=${playlist.size}")
+        android.util.Log.d("PlaybackManager", "playSongAtIndex: index=$index, playlistSize=${playlist.size}, keepPlayState=$keepPlayState")
         if (index in playlist.indices) {
+            val wasPlaying = _isPlaying.value || (try { player.playWhenReady && player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED } catch (_: Exception) { false })
             MusicPlaybackService.startService(context)
             ensurePlayerReadyForPlayback(index, 0L)
             player.seekTo(index, 0L)
             if (player.playbackState == Player.STATE_IDLE) {
                 player.prepare()
             }
-            player.play()
+            if (keepPlayState) {
+                if (wasPlaying) {
+                    player.play()
+                } else {
+                    player.pause()
+                }
+            } else {
+                player.play()
+            }
             _currentSong.value = playlist[index]
             AlbumArtCache.instance.preCacheSurroundingSongs(context, playlist, index)
             persistCurrentPlaybackState()
@@ -888,7 +965,7 @@ class PlaybackManager(
         val currentIndex = playlist.indexOfFirst { it.id == currentSongId }.let { if (it != -1) it else 0 }
         val nextIndex = if (currentIndex + 1 < playlist.size) currentIndex + 1 else 0
 
-        playSongAtIndex(nextIndex)
+        playSongAtIndex(nextIndex, keepPlayState = true)
     }
 
     fun previous() {
@@ -903,7 +980,7 @@ class PlaybackManager(
         val currentIndex = playlist.indexOfFirst { it.id == currentSongId }.let { if (it != -1) it else 0 }
         val prevIndex = if (currentIndex - 1 >= 0) currentIndex - 1 else playlist.size - 1
 
-        playSongAtIndex(prevIndex)
+        playSongAtIndex(prevIndex, keepPlayState = true)
     }
 
     fun restart() {
@@ -1286,11 +1363,13 @@ class PlaybackManager(
                     player.shuffleModeEnabled = false
 
                     val currentPos = if (clearPriorSongs || resetPosition) 0L else try { player.currentPosition.coerceAtLeast(0L) } catch (_: Exception) { 0L }
-                    val wasPlaying = try { player.playWhenReady && player.playbackState != Player.STATE_IDLE } catch (_: Exception) { false }
+                    val wasPlaying = _isPlaying.value || (try { player.playWhenReady && player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED } catch (_: Exception) { false })
                     player.setMediaItems(mediaItems, newCurrentIndex, currentPos)
                     player.prepare()
                     if (clearPriorSongs || autoPlay || wasPlaying) {
                         player.play()
+                    } else {
+                        player.pause()
                     }
                 } finally {
                     isInternalRepeatChange = false
@@ -1443,7 +1522,7 @@ class PlaybackManager(
         if (playlist.isNotEmpty() && currentIndex != -1) {
             val nextIdx = findNextAlbumIndexInQueue(playlist, currentIndex)
             if (nextIdx != null) {
-                playSongAtIndex(nextIdx)
+                playSongAtIndex(nextIdx, keepPlayState = true)
                 return
             }
         }
@@ -1487,7 +1566,7 @@ class PlaybackManager(
         val nextAlbumSongs = sortAlbumSongs(albumsMap[nextAlbumKey] ?: emptyList())
         val firstTrack = nextAlbumSongs.firstOrNull() ?: return
 
-        updateQueuePreservingCurrentSong(resetPosition = true, autoPlay = true, overrideCurrentSong = firstTrack)
+        updateQueuePreservingCurrentSong(resetPosition = true, autoPlay = false, overrideCurrentSong = firstTrack)
     }
 
     fun previousAlbum() {
@@ -1499,7 +1578,7 @@ class PlaybackManager(
             val currentPos = try { player.currentPosition.coerceAtLeast(0L) } catch (_: Exception) { 0L }
             val prevIdx = findPreviousAlbumIndexInQueue(playlist, currentIndex, currentPos)
             if (prevIdx != null) {
-                playSongAtIndex(prevIdx)
+                playSongAtIndex(prevIdx, keepPlayState = true)
                 return
             }
         }
@@ -1551,7 +1630,7 @@ class PlaybackManager(
         val prevAlbumSongs = sortAlbumSongs(albumsMap[prevAlbumKey] ?: emptyList())
         val targetTrack = prevAlbumSongs.firstOrNull() ?: return
 
-        updateQueuePreservingCurrentSong(resetPosition = true, autoPlay = true, overrideCurrentSong = targetTrack)
+        updateQueuePreservingCurrentSong(resetPosition = true, autoPlay = false, overrideCurrentSong = targetTrack)
     }
 
     fun getNextSong(): Song? {

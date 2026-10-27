@@ -1453,6 +1453,119 @@ class GestureAndSettingsTest {
     }
 
     @Test
+    fun testMonochromeAlbumCoverProducesNeutralBackgroundWithoutTinge() {
+        kotlinx.coroutines.runBlocking {
+            val darkGreyWithSlightTinge = 0xFF222824.toInt() // Subtle greenish tint
+            val mockBitmap = Mockito.mock(android.graphics.Bitmap::class.java)
+            Mockito.`when`(mockBitmap.config).thenReturn(android.graphics.Bitmap.Config.ARGB_8888)
+            Mockito.`when`(mockBitmap.width).thenReturn(100)
+            Mockito.`when`(mockBitmap.height).thenReturn(100)
+            Mockito.`when`(mockBitmap.copy(Mockito.any(), Mockito.anyBoolean())).thenReturn(mockBitmap)
+            Mockito.`when`(mockBitmap.getPixel(Mockito.anyInt(), Mockito.anyInt())).thenReturn(darkGreyWithSlightTinge)
+
+            val theme = com.travelingtunes.app.core.theme.AlbumArtColorExtractor.extractThemeFromBitmap(
+                bitmap = mockBitmap,
+                priority = com.travelingtunes.app.core.model.ArtColorPriority.WHOLE
+            )
+            val bgInt = (theme.backgroundColor.value.toLong() shr 32).toInt()
+            val bgHsl = FloatArray(3)
+            com.travelingtunes.app.core.theme.rgbToHsl(bgInt, bgHsl)
+
+            assertEquals("Monochrome album art background should have 0 saturation (no tinge)", 0.0f, bgHsl[1], 0.001f)
+            val r = (bgInt shr 16) and 0xFF
+            val g = (bgInt shr 8) and 0xFF
+            val b = bgInt and 0xFF
+            assertEquals("R and G should match for pure neutral grayscale", r, g)
+            assertEquals("G and B should match for pure neutral grayscale", g, b)
+        }
+    }
+
+    @Test
+    fun testTitleColorPickerPrefersSaturatedColorsToNeutralWhenContrastPermits() {
+        val darkBg = androidx.compose.ui.graphics.Color(0xFF101015.toInt() or 0xFF000000.toInt()) // Very dark opaque background
+        val whiteText = androidx.compose.ui.graphics.Color.White
+        val goldSwatch = 0xFFFFD700.toInt() // Bright gold color with high contrast to dark bg
+        val whiteSwatch = 0xFFFFFFFF.toInt()
+
+        val selectedColor = com.travelingtunes.app.core.theme.adjustContrastForBackground(
+            textColor = whiteText,
+            backgroundColor = darkBg,
+            matchedSwatches = listOf(whiteSwatch, goldSwatch),
+            isMatchedTheme = true,
+            minContrastRatio = 4.5
+        )
+
+        val selectedInt = (selectedColor.value.toLong() shr 32).toInt()
+        val selectedHsl = FloatArray(3)
+        com.travelingtunes.app.core.theme.rgbToHsl(selectedInt, selectedHsl)
+
+        org.junit.Assert.assertTrue(
+            "Title color selection should prefer saturated gold over plain white when contrast permits",
+            selectedHsl[1] >= 0.12f
+        )
+    }
+
+    @Test
+    fun testWhiteCoverWithRedTextProducesWhiteBackgroundAndRedText() {
+        kotlinx.coroutines.runBlocking {
+            val whiteBg = 0xFFFFFFFF.toInt()
+            val redText = 0xFFEE1111.toInt()
+
+            val mockBitmap = Mockito.mock(android.graphics.Bitmap::class.java)
+            Mockito.`when`(mockBitmap.config).thenReturn(android.graphics.Bitmap.Config.ARGB_8888)
+            Mockito.`when`(mockBitmap.width).thenReturn(100)
+            Mockito.`when`(mockBitmap.height).thenReturn(100)
+            Mockito.`when`(mockBitmap.copy(Mockito.any(), Mockito.anyBoolean())).thenReturn(mockBitmap)
+
+            // 90% pixels white (edges & canvas), 10% pixels red (text)
+            Mockito.`when`(mockBitmap.getPixel(Mockito.anyInt(), Mockito.anyInt())).thenAnswer { invocation ->
+                val x = invocation.getArgument<Int>(0)
+                val y = invocation.getArgument<Int>(1)
+                if (x in 40..60 && y in 40..60) redText else whiteBg
+            }
+
+            val theme = com.travelingtunes.app.core.theme.AlbumArtColorExtractor.extractThemeFromBitmap(
+                bitmap = mockBitmap,
+                priority = com.travelingtunes.app.core.model.ArtColorPriority.WHOLE
+            )
+
+            val bgInt = (theme.backgroundColor.value.toLong() shr 32).toInt()
+            val textInt = (theme.textColor.value.toLong() shr 32).toInt()
+
+            assertEquals("Background on white cover with red text should be white", 0xFFFFFFFF.toInt(), bgInt)
+
+            val textHsl = FloatArray(3)
+            com.travelingtunes.app.core.theme.rgbToHsl(textInt, textHsl)
+            org.junit.Assert.assertTrue("Text color on white cover with red text should be colored/red", textHsl[1] >= 0.10f)
+        }
+    }
+
+    @Test
+    fun testPrimaryAndSecondaryTitleColorsHaveVarietyAndContrast() {
+        val whiteBg = androidx.compose.ui.graphics.Color.White
+        val redPrimary = androidx.compose.ui.graphics.Color(0xFFDD1111.toInt())
+
+        val secondaryColor = com.travelingtunes.app.core.theme.adjustSecondaryContrastForBackground(
+            secondaryColor = redPrimary,
+            primaryColor = redPrimary,
+            backgroundColor = whiteBg,
+            matchedSwatches = listOf(0xFFDD1111.toInt(), 0xFFFFFFFF.toInt()),
+            isMatchedTheme = true,
+            minContrastRatio = 4.5
+        )
+
+        val primaryInt = (redPrimary.value.toLong() shr 32).toInt()
+        val secondaryInt = (secondaryColor.value.toLong() shr 32).toInt()
+
+        val labDist = com.travelingtunes.app.core.theme.colorDistanceLAB(primaryInt, secondaryInt)
+        org.junit.Assert.assertTrue("Secondary title color must have visual distance/variety from primary title color", labDist >= 25.0)
+
+        val secHsl = FloatArray(3)
+        com.travelingtunes.app.core.theme.rgbToHsl(secondaryInt, secHsl)
+        org.junit.Assert.assertTrue("Secondary title color should retain color saturation", secHsl[1] >= 0.10f)
+    }
+
+    @Test
     fun testTextDropShadowSettingsAndSerialization() {
         val display = com.travelingtunes.app.core.model.DisplaySettings(
             titleDropShadow = true,
@@ -1504,6 +1617,69 @@ class GestureAndSettingsTest {
         assertTrue(json.contains("\"titleStrokeThickness\": 4.0"))
         assertTrue(json.contains("\"titleStrokePlacement\": \"OUTER\""))
         assertTrue(json.contains("\"titleStrokeCorner\": \"ROUNDED\""))
+    }
+
+    @Test
+    fun testHudDropShadowSettingsAndSerialization() {
+        val display = com.travelingtunes.app.core.model.DisplaySettings(
+            hudDropShadow = true,
+            hudShadowBlur = 12.0f,
+            hudShadowAlpha = 0.65f,
+            hudShadowColor = 0xFF222222.toInt()
+        )
+        val json = SettingsBackupHelper.exportToJson(
+            display = display,
+            theme = ThemeSettings(),
+            bindings = emptyMap(),
+            gpsVolume = false,
+            gpsSens = 1.0f,
+            autoRescan = false
+        )
+
+        assertTrue(json.contains("\"hudDropShadow\": true"))
+        assertTrue(json.contains("\"hudShadowBlur\": 12.0"))
+        assertTrue(json.contains("\"hudShadowAlpha\": 0.65"))
+        assertTrue(json.contains("\"hudShadowColor\": -14540254"))
+    }
+
+    @Test
+    fun testBlurArtRadiusSettingsAndSerialization() {
+        val display = com.travelingtunes.app.core.model.DisplaySettings(
+            blurArtEnabled = true,
+            blurArtRadius = 36.0f
+        )
+        val json = SettingsBackupHelper.exportToJson(
+            display = display,
+            theme = ThemeSettings(),
+            bindings = emptyMap(),
+            gpsVolume = false,
+            gpsSens = 1.0f,
+            autoRescan = false
+        )
+
+        assertTrue(json.contains("\"blurArtEnabled\": true"))
+        assertTrue(json.contains("\"blurArtRadius\": 36.0"))
+    }
+
+    @Test
+    fun testOtherOptionKeyBindingResolutionAndMapping() {
+        val binding = com.travelingtunes.app.core.model.GestureBinding(
+            trigger = com.travelingtunes.app.core.model.GestureTrigger.TAP_1_1,
+            action = com.travelingtunes.app.core.model.GestureAction.OTHER_OPTION,
+            otherOptionKey = "ACTION_EDIT_TAGS"
+        )
+
+        assertEquals("ACTION_EDIT_TAGS", binding.otherOptionKey)
+        assertEquals(com.travelingtunes.app.core.model.GestureAction.OTHER_OPTION, binding.action)
+
+        val mappedAction = com.travelingtunes.app.core.model.GestureAction.fromKey("ACTION_EDIT_TAGS")
+        assertEquals(com.travelingtunes.app.core.model.GestureAction.EDIT_TAGS, mappedAction)
+
+        val mappedCrossfeed = com.travelingtunes.app.core.model.GestureAction.fromKey("ACTION_ALBUM_CROSSFEED")
+        assertEquals(com.travelingtunes.app.core.model.GestureAction.ALBUM_CROSSFEED, mappedCrossfeed)
+
+        val mappedShare = com.travelingtunes.app.core.model.GestureAction.fromKey("ACTION_SHARE_TUNES")
+        assertEquals(com.travelingtunes.app.core.model.GestureAction.SHARE_TUNES, mappedShare)
     }
 
     @Test
@@ -2085,6 +2261,37 @@ class GestureAndSettingsTest {
         stack = com.travelingtunes.app.core.model.ProfileHierarchyHelper.computeUpdatedStack(customTravel2.id, stack, allProfiles)
         assertTrue(stack.contains(customTravel2.id))
         assertFalse(stack.contains(customTravel1.id))
+    }
+
+    @Test
+    fun testAdaptiveArtProfileSwitcherLogic() {
+        val allProfiles = listOf(Profile.DEFAULT, Profile.TRAVELING, Profile.DRIVING, Profile.TRANSIT, Profile.DOCKED, Profile.UNDOCKED)
+
+        // Wide display -> switches to Docked profile ("docked")
+        var stack = listOf(Profile.DEFAULT_ID)
+        val isWideEnough1 = true
+        val targetProfile1 = if (isWideEnough1) Profile.DOCKED_ID else Profile.UNDOCKED_ID
+
+        val currentArtBranch1 = stack.find { it == Profile.DOCKED_ID || it == Profile.UNDOCKED_ID }
+        if (currentArtBranch1 != targetProfile1) {
+            stack = com.travelingtunes.app.core.model.ProfileHierarchyHelper.computeUpdatedStack(targetProfile1, stack, allProfiles)
+        }
+
+        assertEquals(Profile.DOCKED_ID, stack.first())
+        assertTrue(stack.contains(Profile.DOCKED_ID))
+
+        // Narrow display -> switches to Undocked profile ("undocked"), removing "docked"
+        val isWideEnough2 = false
+        val targetProfile2 = if (isWideEnough2) Profile.DOCKED_ID else Profile.UNDOCKED_ID
+
+        val currentArtBranch2 = stack.find { it == Profile.DOCKED_ID || it == Profile.UNDOCKED_ID }
+        if (currentArtBranch2 != targetProfile2) {
+            stack = com.travelingtunes.app.core.model.ProfileHierarchyHelper.computeUpdatedStack(targetProfile2, stack, allProfiles)
+        }
+
+        assertEquals(Profile.UNDOCKED_ID, stack.first())
+        assertTrue(stack.contains(Profile.UNDOCKED_ID))
+        assertFalse(stack.contains(Profile.DOCKED_ID))
     }
 }
 

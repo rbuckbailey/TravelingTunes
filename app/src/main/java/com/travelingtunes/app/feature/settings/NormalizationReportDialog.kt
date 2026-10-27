@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -75,14 +76,19 @@ fun NormalizationReportDialog(
     }
 
     val unanalyzedSongs = remember(songs) {
-        songs.filter { it.avgVolume <= 0.0001f }
+        songs.filter { !it.isVolumeAnalyzed }
     }
 
-    val filteredSongs = remember(songs, selectedFilter, searchQuery, peakLimitedSongs, highBoostSongs, unanalyzedSongs) {
+    val pendingStereoSongs = remember(songs) {
+        songs.filter { it.isVolumeAnalyzed && !it.isStereoAnalyzed }
+    }
+
+    val filteredSongs = remember(songs, selectedFilter, searchQuery, peakLimitedSongs, highBoostSongs, unanalyzedSongs, pendingStereoSongs) {
         val baseList = when (selectedFilter) {
             "PEAK_LIMITED" -> peakLimitedSongs
             "HIGH_BOOST" -> highBoostSongs
             "UNANALYZED" -> unanalyzedSongs
+            "PENDING_STEREO" -> pendingStereoSongs
             else -> songs
         }
 
@@ -241,6 +247,15 @@ fun NormalizationReportDialog(
                             label = { Text("High Boost (${highBoostSongs.size})") }
                         )
                     }
+                    if (pendingStereoSongs.isNotEmpty()) {
+                        item {
+                            FilterChip(
+                                selected = selectedFilter == "PENDING_STEREO",
+                                onClick = { selectedFilter = "PENDING_STEREO" },
+                                label = { Text("Pending Stereo (${pendingStereoSongs.size})") }
+                            )
+                        }
+                    }
                     if (unanalyzedSongs.isNotEmpty()) {
                         item {
                             FilterChip(
@@ -275,7 +290,7 @@ fun NormalizationReportDialog(
                             .weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        items(filteredSongs) { song ->
+                        itemsIndexed(filteredSongs, key = { index, song -> "${song.id}_$index" }) { _, song ->
                             SongNormalizationRow(song = song, settings = settings)
                         }
                     }
@@ -342,15 +357,23 @@ private fun SongNormalizationRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    if (isUnanalyzed) {
+                    if (!song.isVolumeAnalyzed) {
                         Text(
                             text = "Not analyzed yet",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.outline
                         )
-                    } else {
+                    } else if (!song.isStereoAnalyzed) {
                         Text(
-                            text = "RMS: ${"%.3f".format(song.avgVolume)} | Peak: ${"%.3f".format(song.peakVolume)} | Track Gain: ${"%.2f".format(song.trackGain)}x | Album Gain: ${"%.2f".format(song.albumGain)}x",
+                            text = "RMS: ${"%.3f".format(song.avgVolume)} | Peak: ${"%.3f".format(song.peakVolume)} | Gain: ${"%.2f".format(song.trackGain)}x | Stereo: Pending scan",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        val crossfeedPct = (song.recommendedCrossfeed * 100f).toInt()
+                        val crossfeedStr = if (song.recommendedCrossfeed > 0.01f) " | Crossfeed: ${crossfeedPct}%" else ""
+                        Text(
+                            text = "RMS: ${"%.3f".format(song.avgVolume)} | Peak: ${"%.3f".format(song.peakVolume)} | Gain: ${"%.2f".format(song.trackGain)}x | Stereo Corr: ${"%.2f".format(song.channelCorrelation)}$crossfeedStr",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -394,6 +417,32 @@ private fun SongNormalizationRow(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                } else if (song.recommendedCrossfeed > 0.01f) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = "Hard Stereo",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                } else if (!song.isStereoAnalyzed) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = "Pending Stereo",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }

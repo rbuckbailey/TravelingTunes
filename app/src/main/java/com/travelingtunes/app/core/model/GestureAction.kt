@@ -46,25 +46,34 @@ enum class GestureAction(val displayName: String) {
     SELECT_PROFILE("Select Profile"),
     EDIT_TAGS("Edit Tags"),
     SHARE_TUNES("Share Tunes"),
+    ALBUM_CROSSFEED("Album Crossfeed Settings"),
     RADIAL_MENU("Radial Menu"),
     OTHER_OPTION("Other Option");
 
     companion object {
         fun fromKey(key: String): GestureAction {
-            val sanitizedKey = key.filter { it.isLetterOrDigit() }
+            val strippedKey = key.removePrefix("com.travelingtunes.app.").removePrefix("ACTION_")
+            val sanitizedKey = strippedKey.filter { it.isLetterOrDigit() }
             if (sanitizedKey.equals("StartDefaultPlaylist", ignoreCase = true)) {
                 return SHUFFLE_ALL_SONGS
             }
-            if (sanitizedKey.startsWith("EDIT", ignoreCase = true) && sanitizedKey.contains("TAG", ignoreCase = true)) {
+            if (sanitizedKey.contains("CROSSFEED", ignoreCase = true)) {
+                return ALBUM_CROSSFEED
+            }
+            if (sanitizedKey.contains("OPENARTTAGSEDITOR", ignoreCase = true) || sanitizedKey.contains("REPLACEART", ignoreCase = true)) {
+                return OTHER_OPTION
+            }
+            if (sanitizedKey.contains("TAG", ignoreCase = true)) {
                 return EDIT_TAGS
             }
-            if (sanitizedKey.startsWith("SHARE", ignoreCase = true) &&
-                (sanitizedKey.contains("TRACK", ignoreCase = true) || sanitizedKey.contains("ALBUM", ignoreCase = true) || sanitizedKey.contains("TUNE", ignoreCase = true) || sanitizedKey.contains("SONG", ignoreCase = true))) {
+            if (sanitizedKey.contains("SHARE", ignoreCase = true)) {
                 return SHARE_TUNES
             }
             return entries.find {
                 it.name.equals(key, ignoreCase = true) ||
+                it.name.equals(strippedKey, ignoreCase = true) ||
                 it.displayName.equals(key, ignoreCase = true) ||
+                it.displayName.equals(strippedKey, ignoreCase = true) ||
                 it.name.filter { c -> c.isLetterOrDigit() }.equals(sanitizedKey, ignoreCase = true) ||
                 it.displayName.filter { c -> c.isLetterOrDigit() }.equals(sanitizedKey, ignoreCase = true)
             } ?: UNASSIGNED
@@ -89,7 +98,7 @@ enum class GestureAction(val displayName: String) {
                 PLAY_CURRENT_ARTIST, PLAY_CURRENT_ALBUM,
                 NEXT_ALBUM, PREVIOUS_ALBUM,
                 SELECT_ALBUM_VIEW, SELECT_ARTIST_VIEW,
-                EDIT_TAGS, SHARE_TUNES
+                EDIT_TAGS, SHARE_TUNES, ALBUM_CROSSFEED
             )
 
             val volumeAndModesSet = setOf(

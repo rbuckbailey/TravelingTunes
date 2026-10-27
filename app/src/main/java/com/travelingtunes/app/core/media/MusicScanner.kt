@@ -7,6 +7,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.documentfile.provider.DocumentFile
 import com.travelingtunes.app.core.database.MusicDatabase
@@ -14,6 +15,7 @@ import com.travelingtunes.app.core.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -134,20 +136,35 @@ class MusicScanner(
         _volumeAnalysisProgressCurrent.value = 0
         _volumeAnalysisProgressTotal.value = 0
 
-        val normSettings = customSettings ?: com.travelingtunes.app.core.datastore.SettingsDataStore(context).normalizationSettingsFlow.first()
+        val dataStore = com.travelingtunes.app.core.datastore.SettingsDataStore(context)
+        val normSettings = customSettings ?: dataStore.normalizationSettingsFlow.first()
+        val savedResumeSongId = if (forceRescan) -1L else dataStore.lastVolumeScanSongIdFlow.first()
+
+        var lastProgressEmitMs = 0L
 
         val (succ, fail) = AudioVolumeAnalyzer.analyzeAllSongsInDatabase(
             context = context,
             database = musicDatabase,
             settings = normSettings,
             forceRescan = forceRescan,
-            onProgress = { current, total, status ->
-                _volumeAnalysisProgressCurrent.value = current
-                _volumeAnalysisProgressTotal.value = total
-                _volumeAnalysisStatusMessage.value = status
+            resumeSongId = savedResumeSongId,
+            onProgress = { current, total, status, currentSongId ->
+                val now = System.currentTimeMillis()
+                if (current == total || currentSongId == -1L || now - lastProgressEmitMs > 100L) {
+                    lastProgressEmitMs = now
+                    _volumeAnalysisProgressCurrent.value = current
+                    _volumeAnalysisProgressTotal.value = total
+                    _volumeAnalysisStatusMessage.value = status
+                }
+                if (currentSongId != -1L) {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        dataStore.setLastVolumeScanSongId(currentSongId)
+                    }
+                }
             }
         )
 
+        dataStore.setLastVolumeScanSongId(-1L)
         val summary = "Analyzed volume for $succ songs ($fail failed)."
         _volumeAnalysisStatusMessage.value = summary
         _isAnalyzingVolume.value = false
@@ -372,6 +389,245 @@ class MusicScanner(
 
     private val supportedExtensions = setOf("mp3", "m4a", "flac", "wav", "aac", "ogg", "opus", "wma")
 
+    @Volatile
+    private var lastProgressUpdateMs = 0L
+
+    private fun emitProgressThrottled(count: Int, title: String, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (force || now - lastProgressUpdateMs >= 150L) {
+            lastProgressUpdateMs = now
+            _scannedCount.value = count
+            _statusMessage.value = "Indexed: $title"
+        }
+    }
+
+    private data class FastDocEntry(
+        val docId: String,
+        val displayName: String,
+        val mimeType: String,
+        val isDirectory: Boolean,
+        val lastModified: Long,
+        val docUri: Uri
+    )
+
+    private data class PendingAudioFile(
+        val contentUri: Uri,
+        val fileName: String,
+        val fileLastModified: Long,
+        val folderName: String,
+        val relativePath: String,
+        val folderArtUri: Uri?,
+        val idSeed: Long,
+        val existingSong: Song?
+    )
+
+    private fun queryChildDocuments(parentDocId: String, treeUri: Uri): List<FastDocEntry> {
+        val results = mutableListOf<FastDocEntry>()
+        val childrenUri = try {
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        } catch (e: Exception) {
+            android.util.Log.e("MusicScanner", "Error building child URI for $parentDocId", e)
+            return emptyList()
+        }
+
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        )
+
+        try {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val mtimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+
+                while (cursor.moveToNext()) {
+                    val docId = if (idCol != -1) cursor.getString(idCol) ?: "" else ""
+                    if (docId.isBlank()) continue
+                    val name = if (nameCol != -1) cursor.getString(nameCol) ?: "" else ""
+                    val mime = if (mimeCol != -1) cursor.getString(mimeCol) ?: "" else ""
+                    val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR
+                    val mtime = if (mtimeCol != -1) cursor.getLong(mtimeCol) else 0L
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+
+                    results.add(
+                        FastDocEntry(
+                            docId = docId,
+                            displayName = name,
+                            mimeType = mime,
+                            isDirectory = isDir,
+                            lastModified = mtime,
+                            docUri = docUri
+                        )
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("MusicScanner", "Error querying childrenUri $childrenUri", e)
+        }
+        return results
+    }
+
+    private fun selectFolderArtUri(imageEntries: List<FastDocEntry>): Uri? {
+        if (imageEntries.isEmpty()) return null
+        val preferredKeywords = listOf("cover", "folder", "album", "art", "artwork", "front")
+        for (keyword in preferredKeywords) {
+            val match = imageEntries.find { entry ->
+                val nameWithoutExt = entry.displayName.substringBeforeLast('.').lowercase()
+                nameWithoutExt == keyword || nameWithoutExt.contains(keyword)
+            }
+            if (match != null) return match.docUri
+        }
+        return imageEntries.first().docUri
+    }
+
+    private fun selectFolderArtUriFromDocumentFiles(imageFiles: List<DocumentFile>): Uri? {
+        if (imageFiles.isEmpty()) return null
+        val preferredKeywords = listOf("cover", "folder", "album", "art", "artwork", "front")
+        for (keyword in preferredKeywords) {
+            val match = imageFiles.find { file ->
+                val nameWithoutExt = file.name.orEmpty().substringBeforeLast('.').lowercase()
+                nameWithoutExt == keyword || nameWithoutExt.contains(keyword)
+            }
+            if (match != null) return match.uri
+        }
+        return imageFiles.first().uri
+    }
+
+    private suspend fun traverseDocumentTreeFast(
+        treeUri: Uri,
+        parentDocId: String,
+        folderName: String,
+        relativePath: String,
+        foundSongs: MutableList<Song>,
+        existingMap: Map<String, Song>,
+        artworkCacheDir: File,
+        pendingAudioFiles: MutableList<PendingAudioFile>
+    ) {
+        BackgroundTaskGate.checkYieldAndPause()
+        val entries = queryChildDocuments(parentDocId, treeUri)
+        if (entries.isEmpty()) return
+
+        val imageExtensions = setOf("jpg", "jpeg", "png", "webp")
+        val imageEntries = entries.filter { !it.isDirectory && imageExtensions.contains(it.displayName.substringAfterLast('.', "").lowercase()) }
+        val folderArtUri = selectFolderArtUri(imageEntries)
+
+        for (entry in entries) {
+            if (entry.isDirectory) {
+                val subFolder = if (relativePath.isEmpty()) entry.displayName else "$relativePath/${entry.displayName}"
+                val subFolderName = entry.displayName.ifBlank { folderName }
+                traverseDocumentTreeFast(
+                    treeUri = treeUri,
+                    parentDocId = entry.docId,
+                    folderName = subFolderName,
+                    relativePath = subFolder,
+                    foundSongs = foundSongs,
+                    existingMap = existingMap,
+                    artworkCacheDir = artworkCacheDir,
+                    pendingAudioFiles = pendingAudioFiles
+                )
+            } else {
+                val name = entry.displayName
+                val ext = name.substringAfterLast('.', "").lowercase()
+                if (supportedExtensions.contains(ext)) {
+                    val uriStr = entry.docUri.toString()
+                    val existing = existingMap[uriStr]
+                    val fileMtime = entry.lastModified
+
+                    if (existing != null && fileMtime > 0L && existing.lastModified > 0L && fileMtime <= existing.lastModified) {
+                        // Unchanged file: fast path reusing existing song without re-reading media tags
+                        foundSongs.add(existing)
+                        emitProgressThrottled(foundSongs.size + pendingAudioFiles.size, existing.title)
+                    } else {
+                        // Pending file to parse metadata
+                        pendingAudioFiles.add(
+                            PendingAudioFile(
+                                contentUri = entry.docUri,
+                                fileName = name,
+                                fileLastModified = fileMtime,
+                                folderName = folderName,
+                                relativePath = relativePath,
+                                folderArtUri = folderArtUri,
+                                idSeed = existing?.id ?: (foundSongs.size + pendingAudioFiles.size + 1L),
+                                existingSong = existing
+                            )
+                        )
+                        emitProgressThrottled(foundSongs.size + pendingAudioFiles.size, name)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun traverseDocumentTreeFallback(
+        rootDir: DocumentFile,
+        currentDir: DocumentFile,
+        relativePath: String,
+        foundSongs: MutableList<Song>,
+        existingMap: Map<String, Song>,
+        artworkCacheDir: File,
+        pendingAudioFiles: MutableList<PendingAudioFile>
+    ) {
+        BackgroundTaskGate.checkYieldAndPause()
+        val files = currentDir.listFiles()
+        val imageExtensions = setOf("jpg", "jpeg", "png", "webp")
+        val imageFiles = files.filter { file ->
+            file.isFile && imageExtensions.contains(file.name.orEmpty().substringAfterLast('.', "").lowercase())
+        }
+        val folderArtUri = selectFolderArtUriFromDocumentFiles(imageFiles)
+        val folderName = when {
+            relativePath.isNotBlank() -> relativePath.substringAfterLast('/')
+            !currentDir.name.isNullOrBlank() -> currentDir.name!!
+            else -> "Music"
+        }
+
+        for (file in files) {
+            if (file.isDirectory) {
+                val subFolder = if (relativePath.isEmpty()) file.name.orEmpty() else "$relativePath/${file.name}"
+                traverseDocumentTreeFallback(
+                    rootDir = rootDir,
+                    currentDir = file,
+                    relativePath = subFolder,
+                    foundSongs = foundSongs,
+                    existingMap = existingMap,
+                    artworkCacheDir = artworkCacheDir,
+                    pendingAudioFiles = pendingAudioFiles
+                )
+            } else if (file.isFile) {
+                val name = file.name.orEmpty()
+                val ext = name.substringAfterLast('.', "").lowercase()
+                if (supportedExtensions.contains(ext)) {
+                    val uriStr = file.uri.toString()
+                    val existing = existingMap[uriStr]
+                    val fileMtime = file.lastModified()
+
+                    if (existing != null && fileMtime > 0L && existing.lastModified > 0L && fileMtime <= existing.lastModified) {
+                        foundSongs.add(existing)
+                        emitProgressThrottled(foundSongs.size + pendingAudioFiles.size, existing.title)
+                    } else {
+                        pendingAudioFiles.add(
+                            PendingAudioFile(
+                                contentUri = file.uri,
+                                fileName = name,
+                                fileLastModified = fileMtime,
+                                folderName = folderName,
+                                relativePath = relativePath,
+                                folderArtUri = folderArtUri,
+                                idSeed = existing?.id ?: (foundSongs.size + pendingAudioFiles.size + 1L),
+                                existingSong = existing
+                            )
+                        )
+                        emitProgressThrottled(foundSongs.size + pendingAudioFiles.size, name)
+                    }
+                }
+            }
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     suspend fun scanFolder(treeUri: Uri) = BackgroundTaskGate.runAsBackgroundTask {
         if (_isScanning.value) return@runAsBackgroundTask
         _isScanning.value = true
@@ -379,7 +635,17 @@ class MusicScanner(
         _statusMessage.value = "Updating library from Music folder..."
 
         val rootDoc = DocumentFile.fromTreeUri(context, treeUri)
-        if (rootDoc == null || !rootDoc.canRead()) {
+        val rootDocId = try {
+            DocumentsContract.getDocumentId(treeUri)
+        } catch (_: Exception) {
+            try {
+                DocumentsContract.getTreeDocumentId(treeUri)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        if (rootDocId == null && (rootDoc == null || !rootDoc.canRead())) {
             _statusMessage.value = "Cannot read selected folder"
             _isScanning.value = false
             return@runAsBackgroundTask
@@ -389,16 +655,79 @@ class MusicScanner(
         val existingMap = existingSongs.associateBy { it.contentUri.toString() }
 
         val foundSongs = mutableListOf<Song>()
+        val pendingAudioFiles = mutableListOf<PendingAudioFile>()
         val artworkCacheDir = File(context.cacheDir, "album_art").apply { mkdirs() }
 
-        traverseDocumentTree(
-            rootDir = rootDoc,
-            currentDir = rootDoc,
-            relativePath = "",
-            foundSongs = foundSongs,
-            existingMap = existingMap,
-            artworkCacheDir = artworkCacheDir
-        )
+        if (rootDocId != null) {
+            val folderName = rootDoc?.name ?: "Music"
+            traverseDocumentTreeFast(
+                treeUri = treeUri,
+                parentDocId = rootDocId,
+                folderName = folderName,
+                relativePath = "",
+                foundSongs = foundSongs,
+                existingMap = existingMap,
+                artworkCacheDir = artworkCacheDir,
+                pendingAudioFiles = pendingAudioFiles
+            )
+        }
+
+        if (foundSongs.isEmpty() && pendingAudioFiles.isEmpty() && rootDoc != null && rootDoc.canRead()) {
+            traverseDocumentTreeFallback(
+                rootDir = rootDoc,
+                currentDir = rootDoc,
+                relativePath = "",
+                foundSongs = foundSongs,
+                existingMap = existingMap,
+                artworkCacheDir = artworkCacheDir,
+                pendingAudioFiles = pendingAudioFiles
+            )
+        }
+
+        val processedSongs = if (pendingAudioFiles.isNotEmpty()) {
+            val totalPending = pendingAudioFiles.size
+            val unchangedCount = foundSongs.size
+            val processedCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+            val limitedDispatcher = Dispatchers.IO.limitedParallelism(2)
+            withContext(limitedDispatcher) {
+                pendingAudioFiles.map { pending ->
+                    async {
+                        val song = processAudioFile(
+                            contentUri = pending.contentUri,
+                            fileName = pending.fileName,
+                            fileLastModified = pending.fileLastModified,
+                            folderName = pending.folderName,
+                            relativePath = pending.relativePath,
+                            artworkCacheDir = artworkCacheDir,
+                            folderArtUri = pending.folderArtUri,
+                            idSeed = pending.idSeed,
+                            existingSong = pending.existingSong
+                        )
+                        val currentDone = processedCount.incrementAndGet()
+                        if (song != null) {
+                            emitProgressThrottled(
+                                count = unchangedCount + currentDone,
+                                title = "${song.title} ($currentDone/$totalPending)"
+                            )
+                        }
+                        song
+                    }
+                }.mapNotNull { it.await() }
+            }
+        } else {
+            emptyList()
+        }
+
+        for (song in processedSongs) {
+            foundSongs.add(song)
+        }
+
+        if (processedSongs.isNotEmpty()) {
+            musicDatabase.insertOrReplaceSongs(processedSongs)
+        }
+
+        emitProgressThrottled(foundSongs.size, "Scan complete", force = true)
 
         // Find songs in database that are no longer in the Music folder
         val scannedUris = foundSongs.map { it.contentUri.toString() }.toSet()
@@ -409,16 +738,12 @@ class MusicScanner(
             removeSongFromDuplicateCache(removed.id)
         }
 
-        if (foundSongs.isNotEmpty()) {
-            musicDatabase.insertOrReplaceSongs(foundSongs)
-            val addedCount = foundSongs.count { it.contentUri.toString() !in existingMap }
-            val updatedCount = foundSongs.count { song ->
-                val existing = existingMap[song.contentUri.toString()]
-                existing != null && song.lastModified > existing.lastModified && existing.lastModified > 0L
-            }
-            val removedCount = removedSongs.size
-            val totalCount = foundSongs.size
+        val addedCount = processedSongs.count { it.contentUri.toString() !in existingMap }
+        val updatedCount = processedSongs.size - addedCount
+        val removedCount = removedSongs.size
+        val totalCount = foundSongs.size
 
+        if (foundSongs.isNotEmpty()) {
             if (addedCount > 0 || updatedCount > 0 || removedCount > 0) {
                 val summary = "Library updated: $addedCount added, $updatedCount updated, $removedCount removed ($totalCount total)"
                 if (addedCount > 0) {
@@ -439,103 +764,18 @@ class MusicScanner(
         _isScanning.value = false
     }
 
-    private fun findFolderArtworkUri(currentDir: DocumentFile): Uri? {
-        val imageExtensions = setOf("jpg", "jpeg", "png", "webp")
-        val files = currentDir.listFiles()
-        val imageFiles = files.filter { file ->
-            file.isFile && imageExtensions.contains(file.name.orEmpty().substringAfterLast('.', "").lowercase())
-        }
-        if (imageFiles.isEmpty()) return null
-
-        val preferredKeywords = listOf("cover", "folder", "album", "art", "artwork", "front")
-        for (keyword in preferredKeywords) {
-            val match = imageFiles.find { file ->
-                val nameWithoutExt = file.name.orEmpty().substringBeforeLast('.').lowercase()
-                nameWithoutExt == keyword || nameWithoutExt.contains(keyword)
-            }
-            if (match != null) return match.uri
-        }
-        return imageFiles.first().uri
-    }
-
-    private suspend fun traverseDocumentTree(
-        rootDir: DocumentFile,
-        currentDir: DocumentFile,
-        relativePath: String,
-        foundSongs: MutableList<Song>,
-        existingMap: Map<String, Song>,
-        artworkCacheDir: File
-    ) {
-        val files = currentDir.listFiles()
-        val folderArtUri = findFolderArtworkUri(currentDir)
-
-        for (file in files) {
-            BackgroundTaskGate.checkYieldAndPause()
-            if (file.isDirectory) {
-                val subFolder = if (relativePath.isEmpty()) file.name.orEmpty() else "$relativePath/${file.name}"
-                traverseDocumentTree(rootDir, file, subFolder, foundSongs, existingMap, artworkCacheDir)
-            } else if (file.isFile) {
-                val name = file.name.orEmpty()
-                val ext = name.substringAfterLast('.', "").lowercase()
-                if (supportedExtensions.contains(ext)) {
-                    val uriStr = file.uri.toString()
-                    val existing = existingMap[uriStr]
-                    val fileMtime = file.lastModified()
-
-                    val song = if (existing != null && fileMtime > 0L && existing.lastModified > 0L && fileMtime <= existing.lastModified) {
-                        // Unchanged file: fast path reusing existing song without re-reading media tags
-                        existing
-                    } else if (existing != null) {
-                        // File was modified on disk: re-read file tags but preserve user rating and volume levels
-                        processAudioFile(
-                            file = file,
-                            currentDir = currentDir,
-                            relativePath = relativePath,
-                            artworkCacheDir = artworkCacheDir,
-                            folderArtUri = folderArtUri,
-                            idSeed = existing.id,
-                            existingSong = existing
-                        )
-                    } else {
-                        // New file added to folder
-                        processAudioFile(
-                            file = file,
-                            currentDir = currentDir,
-                            relativePath = relativePath,
-                            artworkCacheDir = artworkCacheDir,
-                            folderArtUri = folderArtUri,
-                            idSeed = foundSongs.size + 1L
-                        )
-                    }
-
-                    if (song != null) {
-                        foundSongs.add(song)
-                        _scannedCount.value = foundSongs.size
-                        _statusMessage.value = "Indexed: ${song.title}"
-                    }
-                }
-            }
-        }
-    }
-
     private fun processAudioFile(
-        file: DocumentFile,
-        currentDir: DocumentFile,
+        contentUri: Uri,
+        fileName: String,
+        fileLastModified: Long,
+        folderName: String,
         relativePath: String,
         artworkCacheDir: File,
         folderArtUri: Uri? = null,
         idSeed: Long,
         existingSong: Song? = null
     ): Song? {
-        val contentUri = file.uri
-        val fileName = file.name ?: "Unknown"
         val cleanFileName = fileName.substringBeforeLast('.').ifBlank { fileName }
-        val folderName = when {
-            relativePath.isNotBlank() -> relativePath.substringAfterLast('/')
-            !currentDir.name.isNullOrBlank() -> currentDir.name!!
-            else -> "Music"
-        }
-        val fileLastModified = file.lastModified()
         val songLastModified = if (fileLastModified > 0L) fileLastModified else System.currentTimeMillis()
         val mmr = MediaMetadataRetriever()
 
@@ -548,22 +788,21 @@ class MusicScanner(
             val rawAlbumArtist = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim()
             val rawGenre = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.trim()
 
+            val parsedFolder = FolderUtils.parseFolderAndDisc(relativePath)
+            val effectiveFolderName = FolderUtils.getFolderName(parsedFolder.albumFolder)
+
             val initialTitle = if (!rawTitle.isNullOrBlank() && !rawTitle.equals("Unknown", ignoreCase = true) && !rawTitle.equals("Unknown Title", ignoreCase = true) && !rawTitle.equals("<unknown>", ignoreCase = true)) {
                 rawTitle
             } else {
                 cleanFileName
             }
 
-            val album = if (!rawAlbum.isNullOrBlank() && !rawAlbum.equals("Unknown", ignoreCase = true) && !rawAlbum.equals("Unknown Album", ignoreCase = true) && !rawAlbum.equals("<unknown>", ignoreCase = true)) {
-                rawAlbum
-            } else {
-                folderName
-            }
+            val album = FolderUtils.resolveAlbumName(rawAlbum, relativePath)
 
             val artist = if (!rawArtist.isNullOrBlank() && !rawArtist.equals("Unknown", ignoreCase = true) && !rawArtist.equals("Unknown Artist", ignoreCase = true) && !rawArtist.equals("<unknown>", ignoreCase = true)) {
                 rawArtist
             } else {
-                folderName
+                effectiveFolderName
             }
 
             val albumArtist = if (!rawAlbumArtist.isNullOrBlank() && !rawAlbumArtist.equals("Unknown", ignoreCase = true) && !rawAlbumArtist.equals("<unknown>", ignoreCase = true)) {
@@ -585,7 +824,8 @@ class MusicScanner(
             val title = trackAndTitle.cleanTitle
 
             val discStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)
-            val discNumber = discStr?.substringBefore('/')?.trim()?.toIntOrNull() ?: 0
+            val tagDiscNumber = discStr?.substringBefore('/')?.trim()?.toIntOrNull() ?: 0
+            val discNumber = if (tagDiscNumber > 0) tagDiscNumber else parsedFolder.extractedDiscNumber
             val yearStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
             val year = yearStr?.trim()?.toIntOrNull() ?: 0
 
@@ -616,7 +856,10 @@ class MusicScanner(
                 trackGain = existingSong?.trackGain ?: 1f,
                 albumGain = existingSong?.albumGain ?: 1f,
                 albumArtist = albumArtist,
-                lastModified = songLastModified
+                lastModified = songLastModified,
+                channelCorrelation = existingSong?.channelCorrelation ?: -999.0f,
+                recommendedCrossfeed = existingSong?.recommendedCrossfeed ?: 0.0f,
+                customCrossfeed = existingSong?.customCrossfeed ?: -1.0f
             )
         } catch (e: Exception) {
             e.printStackTrace()
@@ -639,7 +882,10 @@ class MusicScanner(
                 peakVolume = existingSong?.peakVolume ?: 0f,
                 trackGain = existingSong?.trackGain ?: 1f,
                 albumGain = existingSong?.albumGain ?: 1f,
-                lastModified = songLastModified
+                lastModified = songLastModified,
+                channelCorrelation = existingSong?.channelCorrelation ?: -999.0f,
+                recommendedCrossfeed = existingSong?.recommendedCrossfeed ?: 0.0f,
+                customCrossfeed = existingSong?.customCrossfeed ?: -1.0f
             )
         } finally {
             try {

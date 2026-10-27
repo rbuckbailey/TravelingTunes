@@ -107,6 +107,15 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toAndroidRectF
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -118,6 +127,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -369,6 +379,7 @@ fun PlayerScreen(
     var showShuffleOptionsDialog by remember { mutableStateOf(false) }
     var showShareTunesDialog by remember { mutableStateOf(false) }
     var showEditTagsChoiceDialog by remember { mutableStateOf(false) }
+    var showAlbumCrossfeedDialog by remember { mutableStateOf(false) }
     var activeTagEditorTracks by remember { mutableStateOf<List<Song>?>(null) }
 
     val activeIsScanning by musicScanner?.isScanning?.collectAsState()
@@ -496,7 +507,7 @@ fun PlayerScreen(
                 isUserSwiping = false
                 val selectedSong = currentPlaylist[settledPage]
                 if (selectedSong.id != currentSong?.id) {
-                    playbackManager.playSongAtIndex(settledPage)
+                    playbackManager.playSongAtIndex(settledPage, keepPlayState = true)
                 }
             }
         }
@@ -549,11 +560,13 @@ fun PlayerScreen(
 
     val isMondrian = themeSettings.currentThemeName.equals("Mondrian", ignoreCase = true)
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val isMultiWindow = (context as? android.app.Activity)?.isInMultiWindowMode == true ||
+    val isCrampedSplitScreen = (context as? android.app.Activity)?.isInMultiWindowMode == true ||
             (if (isLandscape) configuration.screenHeightDp < 420 else configuration.screenHeightDp < 500)
-    val isAdaptiveDockedActive = displaySettings.adaptiveDockedArt && isMultiWindow
-    val isDockedScreen = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED && displaySettings.showAlbumArt && !isMondrian && !isAdaptiveDockedActive
-    val isSeparateTouchZones = isDockedScreen && displaySettings.separateTouchZones && !displaySettings.adaptiveDockedArt
+    val isDockedScreen = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
+            displaySettings.showAlbumArt &&
+            !isMondrian &&
+            !(displaySettings.adaptiveDockedArt && isCrampedSplitScreen)
+    val isSeparateTouchZones = isDockedScreen && displaySettings.separateTouchZones
 
     val artFractionX = if (isLandscape) {
         if (screenWidthPx > 0f) (screenHeightPx / screenWidthPx).coerceIn(0.2f, 0.45f) else 0.45f
@@ -781,6 +794,8 @@ fun PlayerScreen(
                         onOpenProfilePicker = { showProfilePicker = true },
                         onOpenShareTunes = { showShareTunesDialog = true },
                         onOpenEditTagsChoice = { showEditTagsChoiceDialog = true },
+                        onOpenAlbumCrossfeed = { showAlbumCrossfeedDialog = true },
+                        onOpenDownloadedArtBrowser = { showDownloadedArtBrowser = true; onOpenDownloadedArtBrowser() },
                         settingsDataStore = effectiveSettingsDataStore,
                         gestureBindings = gestureBindings,
                         overrideOtherOptionKey = resolvedOtherKey,
@@ -801,6 +816,8 @@ fun PlayerScreen(
         override fun onGesturePointerUp(touchOffset: Offset) {
             if (showRadialMenu) {
                 val selectedAction = activeRadialSelectedAction
+                val selectedIndex = activeRadialSelectedIndex ?: 0
+                val selectedOptionKey = activeRadialOtherOptionKeys.getOrNull(selectedIndex)
                 showRadialMenu = false
                 if (selectedAction != null) {
                     val trig = activeRadialTrigger ?: GestureTrigger.TAP_1_1
@@ -820,8 +837,12 @@ fun PlayerScreen(
                         onOpenProfilePicker = { showProfilePicker = true },
                         onOpenShareTunes = { showShareTunesDialog = true },
                         onOpenEditTagsChoice = { showEditTagsChoiceDialog = true },
+                        onOpenAlbumCrossfeed = { showAlbumCrossfeedDialog = true },
+                        onOpenDownloadedArtBrowser = { showDownloadedArtBrowser = true; onOpenDownloadedArtBrowser() },
                         settingsDataStore = effectiveSettingsDataStore,
-                        gestureBindings = gestureBindings
+                        gestureBindings = gestureBindings,
+                        radialSlotIndex = selectedIndex,
+                        overrideOtherOptionKey = selectedOptionKey
                     )
                 }
             }
@@ -934,6 +955,8 @@ fun PlayerScreen(
                             onOpenProfilePicker = { showProfilePicker = true },
                             onOpenShareTunes = { showShareTunesDialog = true },
                             onOpenEditTagsChoice = { showEditTagsChoiceDialog = true },
+                            onOpenAlbumCrossfeed = { showAlbumCrossfeedDialog = true },
+                            onOpenDownloadedArtBrowser = { showDownloadedArtBrowser = true; onOpenDownloadedArtBrowser() },
                             settingsDataStore = effectiveSettingsDataStore,
                             gestureBindings = gestureBindings,
                             overrideOtherOptionKey = currentOtherKey,
@@ -1107,6 +1130,8 @@ fun PlayerScreen(
                                 onOpenProfilePicker = { showProfilePicker = true },
                                 onOpenShareTunes = { showShareTunesDialog = true },
                                 onOpenEditTagsChoice = { showEditTagsChoiceDialog = true },
+                                onOpenAlbumCrossfeed = { showAlbumCrossfeedDialog = true },
+                                onOpenDownloadedArtBrowser = { showDownloadedArtBrowser = true; onOpenDownloadedArtBrowser() },
                                 settingsDataStore = effectiveSettingsDataStore,
                                 gestureBindings = gestureBindings,
                                 pagerState = pagerState,
@@ -1180,6 +1205,10 @@ fun PlayerScreen(
                 onShowRepeatOptions = { showRepeatOptionsDialog = true },
                 onShowShuffleOptions = { showShuffleOptionsDialog = true },
                 onOpenProfilePicker = { showProfilePicker = true },
+                onOpenShareTunes = { showShareTunesDialog = true },
+                onOpenEditTagsChoice = { showEditTagsChoiceDialog = true },
+                onOpenAlbumCrossfeed = { showAlbumCrossfeedDialog = true },
+                onOpenDownloadedArtBrowser = { showDownloadedArtBrowser = true; onOpenDownloadedArtBrowser() },
                 settingsDataStore = effectiveSettingsDataStore
             )
         }
@@ -1242,10 +1271,12 @@ fun PlayerScreen(
         val configuration = LocalConfiguration.current
         val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val contextGesture = LocalContext.current
-        val isMultiWindowGesture = (contextGesture as? android.app.Activity)?.isInMultiWindowMode == true ||
+        val isCrampedSplitScreenGesture = (contextGesture as? android.app.Activity)?.isInMultiWindowMode == true ||
                 (if (isLandscape) configuration.screenHeightDp < 420 else configuration.screenHeightDp < 500)
-        val isAdaptiveDockedActiveGesture = displaySettings.adaptiveDockedArt && isMultiWindowGesture
-        val isDockedScreen = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED && displaySettings.showAlbumArt && !isMondrian && !isAdaptiveDockedActiveGesture
+        val isDockedScreen = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
+                displaySettings.showAlbumArt &&
+                !isMondrian &&
+                !(displaySettings.adaptiveDockedArt && isCrampedSplitScreenGesture)
 
         val screenWidth = configuration.screenWidthDp.toFloat()
         val screenHeight = configuration.screenHeightDp.toFloat()
@@ -1355,6 +1386,10 @@ fun PlayerScreen(
                     onShowRepeatOptions = { showRepeatOptionsDialog = true },
                     onShowShuffleOptions = { showShuffleOptionsDialog = true },
                     onOpenProfilePicker = { showProfilePicker = true },
+                    onOpenShareTunes = { showShareTunesDialog = true },
+                    onOpenEditTagsChoice = { showEditTagsChoiceDialog = true },
+                    onOpenAlbumCrossfeed = { showAlbumCrossfeedDialog = true },
+                    onOpenDownloadedArtBrowser = { showDownloadedArtBrowser = true; onOpenDownloadedArtBrowser() },
                     numEdgeRegions = displaySettings.numEdgeRegions,
                     displaySettings = displaySettings,
                     settingsDataStore = effectiveSettingsDataStore
@@ -1601,6 +1636,8 @@ fun PlayerScreen(
                 onSelectAction = { selectedRadialAction ->
                     showRadialMenu = false
                     val trig = activeRadialTrigger ?: GestureTrigger.TAP_1_1
+                    val selectedIndex = activeRadialSelectedIndex ?: 0
+                    val selectedOptionKey = activeRadialOtherOptionKeys.getOrNull(selectedIndex)
                     handleGestureAction(
                         action = selectedRadialAction,
                         trigger = trig,
@@ -1617,9 +1654,12 @@ fun PlayerScreen(
                         onOpenProfilePicker = { showProfilePicker = true },
                         onOpenShareTunes = { showShareTunesDialog = true },
                         onOpenEditTagsChoice = { showEditTagsChoiceDialog = true },
+                        onOpenAlbumCrossfeed = { showAlbumCrossfeedDialog = true },
+                        onOpenDownloadedArtBrowser = { showDownloadedArtBrowser = true; onOpenDownloadedArtBrowser() },
                         settingsDataStore = effectiveSettingsDataStore,
                         gestureBindings = gestureBindings,
-                        radialSlotIndex = activeRadialSelectedIndex
+                        radialSlotIndex = selectedIndex,
+                        overrideOtherOptionKey = selectedOptionKey
                     )
                 },
                 onDismiss = {
@@ -1652,6 +1692,7 @@ fun PlayerScreen(
         if (showShareTunesDialog) {
             ShareTunesDialog(
                 song = currentSong,
+                musicDatabase = musicDatabase,
                 onDismissRequest = { showShareTunesDialog = false },
                 onShare = { scope, format ->
                     val song = currentSong
@@ -1711,6 +1752,18 @@ fun PlayerScreen(
                             }
                         }
                     }
+                }
+            )
+        }
+
+        if (showAlbumCrossfeedDialog) {
+            com.travelingtunes.app.feature.player.AlbumCrossfeedDialog(
+                song = currentSong,
+                musicDatabase = musicDatabase,
+                playbackManager = playbackManager,
+                onDismissRequest = { showAlbumCrossfeedDialog = false },
+                onApplied = { msg ->
+                    playbackManager.showActionHud(msg)
                 }
             )
         }
@@ -1807,6 +1860,10 @@ private fun TitleAndButtonsContainer(
     onShowRepeatOptions: () -> Unit,
     onShowShuffleOptions: () -> Unit,
     onOpenProfilePicker: () -> Unit = {},
+    onOpenShareTunes: (() -> Unit)? = null,
+    onOpenEditTagsChoice: (() -> Unit)? = null,
+    onOpenAlbumCrossfeed: (() -> Unit)? = null,
+    onOpenDownloadedArtBrowser: (() -> Unit)? = null,
     dockAdjacentEdge: DockAdjacentEdge? = null,
     settingsDataStore: SettingsDataStore? = null,
     modifier: Modifier = Modifier
@@ -1847,6 +1904,10 @@ private fun TitleAndButtonsContainer(
                 onShowRepeatOptions = onShowRepeatOptions,
                 onShowShuffleOptions = onShowShuffleOptions,
                 onOpenProfilePicker = onOpenProfilePicker,
+                onOpenShareTunes = onOpenShareTunes,
+                onOpenEditTagsChoice = onOpenEditTagsChoice,
+                onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
                 numEdgeRegions = displaySettings.numEdgeRegions,
                 dockAdjacentEdge = dockAdjacentEdge,
                 displaySettings = displaySettings,
@@ -1966,6 +2027,10 @@ fun PlayerPageContent(
     onShowRepeatOptions: () -> Unit,
     onShowShuffleOptions: () -> Unit,
     onOpenProfilePicker: () -> Unit = {},
+    onOpenShareTunes: (() -> Unit)? = null,
+    onOpenEditTagsChoice: (() -> Unit)? = null,
+    onOpenAlbumCrossfeed: (() -> Unit)? = null,
+    onOpenDownloadedArtBrowser: (() -> Unit)? = null,
     settingsDataStore: SettingsDataStore? = null
 ) {
     val contextPage = LocalContext.current
@@ -1977,10 +2042,12 @@ fun PlayerPageContent(
     val pageTheme = rememberPageTheme(pageSong, themeSettings, displaySettings)
 
     val contextLayout = LocalContext.current
-    val isMultiWindowLayout = (contextLayout as? android.app.Activity)?.isInMultiWindowMode == true ||
+    val isCrampedSplitScreenLayout = (contextLayout as? android.app.Activity)?.isInMultiWindowMode == true ||
             (if (isLandscape) configuration.screenHeightDp < 420 else configuration.screenHeightDp < 500)
-    val isAdaptiveDockedActiveLayout = displaySettings.adaptiveDockedArt && isMultiWindowLayout
-    val isDocked = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED && displaySettings.showAlbumArt && !isMondrian && !isAdaptiveDockedActiveLayout
+    val isDocked = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
+            displaySettings.showAlbumArt &&
+            !isMondrian &&
+            !(displaySettings.adaptiveDockedArt && isCrampedSplitScreenLayout)
 
     TravelingTunesTheme(
         themeSettings = themeSettings,
@@ -2060,12 +2127,16 @@ fun PlayerPageContent(
                 onShowRepeatOptions = onShowRepeatOptions,
                 onShowShuffleOptions = onShowShuffleOptions,
                 onOpenProfilePicker = onOpenProfilePicker,
+                onOpenShareTunes = onOpenShareTunes,
+                onOpenEditTagsChoice = onOpenEditTagsChoice,
+                onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
                 dockAdjacentEdge = dockEdge,
                 modifier = mod
             )
         }
 
-        val isSeparateTouchZones = isDocked && displaySettings.separateTouchZones && !displaySettings.adaptiveDockedArt
+        val isSeparateTouchZones = isDocked && displaySettings.separateTouchZones
         val albumArtContainer: @Composable (Modifier) -> Unit = { mod ->
             Box(modifier = mod) {
                 PlayerAlbumArtBackground(
@@ -2090,6 +2161,10 @@ fun PlayerPageContent(
                         onShowRepeatOptions = onShowRepeatOptions,
                         onShowShuffleOptions = onShowShuffleOptions,
                         onOpenProfilePicker = onOpenProfilePicker,
+                        onOpenShareTunes = onOpenShareTunes,
+                        onOpenEditTagsChoice = onOpenEditTagsChoice,
+                        onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                        onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
                         numEdgeRegions = displaySettings.numArtEdgeRegions,
                         useArtBindings = true,
                         dockAdjacentEdge = dockEdge,
@@ -2114,11 +2189,35 @@ fun PlayerPageContent(
             0.45f
         }
 
-        val pageSongBitmap = remember(pageSong?.id, pageSong?.artworkUri) {
-            pageSong?.id?.let { AlbumArtCache.instance.get(it) }
+        val localContext = LocalContext.current
+        var dockedArtBitmap by remember(pageSong?.id, pageSong?.artworkUri) {
+            mutableStateOf(pageSong?.id?.let { AlbumArtCache.instance.get(it) })
         }
-        val artAspect = remember(pageSongBitmap) {
-            val bmp = pageSongBitmap?.asAndroidBitmap()
+
+        LaunchedEffect(pageSong?.id, pageSong?.artworkUri, pageSong?.contentUri) {
+            if (pageSong != null) {
+                val cached = AlbumArtCache.instance.get(pageSong.id)
+                if (cached != null) {
+                    dockedArtBitmap = cached
+                } else {
+                    val loaded = withContext(Dispatchers.IO) {
+                        loadSongArtwork(localContext, pageSong)
+                    }
+                    if (loaded != null) {
+                        val imgBmp = loaded.asImageBitmap()
+                        AlbumArtCache.instance.put(pageSong.id, imgBmp)
+                        dockedArtBitmap = imgBmp
+                    } else {
+                        dockedArtBitmap = null
+                    }
+                }
+            } else {
+                dockedArtBitmap = null
+            }
+        }
+
+        val artAspect = remember(dockedArtBitmap) {
+            val bmp = dockedArtBitmap?.asAndroidBitmap()
             if (bmp != null && !bmp.isRecycled && bmp.height > 0) {
                 (bmp.width.toFloat() / bmp.height.toFloat()).coerceIn(0.5f, 2.0f)
             } else {
@@ -2565,10 +2664,10 @@ fun PlayerAlbumArtBackground(
     val contextBg = LocalContext.current
     val configurationBg = LocalConfiguration.current
     val isLandscapeBg = configurationBg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val isMultiWindowBg = (contextBg as? android.app.Activity)?.isInMultiWindowMode == true ||
+    val isCrampedSplitScreenBg = (contextBg as? android.app.Activity)?.isInMultiWindowMode == true ||
             (if (isLandscapeBg) configurationBg.screenHeightDp < 420 else configurationBg.screenHeightDp < 500)
-    val isAdaptiveDockedActiveBg = displaySettings.adaptiveDockedArt && isMultiWindowBg
-    val isDocked = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED && !isAdaptiveDockedActiveBg
+    val isDocked = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
+            !(displaySettings.adaptiveDockedArt && isCrampedSplitScreenBg)
 
     if (imgBitmap != null) {
         val contentScale = when (displaySettings.albumArtScale) {
@@ -2648,6 +2747,7 @@ fun PlayerAlbumArtBackground(
                     imgBitmap = imgBitmap,
                     artAlpha = blendAlpha,
                     artColorFilter = blendColorFilter,
+                    blurRadiusDp = displaySettings.blurArtRadius.dp,
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (displaySettings.albumArtScale == ArtScaleOption.ASPECT_FIT && displaySettings.stretchArt && containerWidthPx > 0f && containerHeightPx > 0f) {
@@ -3426,6 +3526,7 @@ private fun BlurredFittedArtBackground(
     imgBitmap: ImageBitmap,
     artAlpha: Float,
     artColorFilter: ColorFilter? = null,
+    blurRadiusDp: Dp = 24.dp,
     modifier: Modifier = Modifier
 ) {
     val androidBmp = imgBitmap.asAndroidBitmap()
@@ -3444,8 +3545,60 @@ private fun BlurredFittedArtBackground(
         alpha = (artAlpha * 0.75f).coerceIn(0f, 1f),
         modifier = modifier
             .fillMaxSize()
-            .blur(24.dp)
+            .blur(blurRadiusDp.coerceAtLeast(1.dp))
     )
+}
+
+fun Modifier.hudDropShadow(
+    enabled: Boolean,
+    blurDp: Dp,
+    alpha: Float,
+    colorInt: Int,
+    themePrimary: Color,
+    shape: Shape = RectangleShape
+): Modifier = if (!enabled || alpha <= 0f) this else this.drawBehind {
+    val blurPx = blurDp.toPx()
+    val shadowColor = when (colorInt) {
+        0 -> Color.Black
+        -1 -> themePrimary
+        else -> Color(colorInt)
+    }
+    val alphaColor = shadowColor.copy(alpha = alpha.coerceIn(0f, 1f))
+
+    if (blurPx > 0f) {
+        val frameworkPaint = Paint().asFrameworkPaint().apply {
+            isAntiAlias = true
+            color = alphaColor.toArgb()
+            maskFilter = android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        drawIntoCanvas { canvas ->
+            val outline = shape.createOutline(size, layoutDirection, this)
+            when (outline) {
+                is Outline.Rectangle -> {
+                    canvas.nativeCanvas.drawRect(
+                        outline.rect.toAndroidRectF(),
+                        frameworkPaint
+                    )
+                }
+                is Outline.Rounded -> {
+                    canvas.nativeCanvas.drawRoundRect(
+                        outline.bounds.toAndroidRectF(),
+                        outline.roundRect.topRightCornerRadius.x,
+                        outline.roundRect.topRightCornerRadius.y,
+                        frameworkPaint
+                    )
+                }
+                is Outline.Generic -> {
+                    canvas.nativeCanvas.drawPath(
+                        outline.path.asAndroidPath(),
+                        frameworkPaint
+                    )
+                }
+            }
+        }
+    } else {
+        drawRect(alphaColor)
+    }
 }
 
 @Composable
@@ -3498,6 +3651,14 @@ fun VolumeHudOverlay(
                                 .width(lineThicknessDp)
                                 .fillMaxHeight()
                                 .align(Alignment.BottomEnd)
+                                .hudDropShadow(
+                                    enabled = displaySettings.hudDropShadow,
+                                    blurDp = displaySettings.hudShadowBlur.dp,
+                                    alpha = displaySettings.hudShadowAlpha,
+                                    colorInt = displaySettings.hudShadowColor,
+                                    themePrimary = primaryColor,
+                                    shape = shape
+                                )
                                 .clip(shape)
                                 .background(primaryColor.copy(alpha = 0.12f))
                         )
@@ -3534,6 +3695,14 @@ fun VolumeHudOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(lineThicknessDp)
+                                .hudDropShadow(
+                                    enabled = displaySettings.hudDropShadow,
+                                    blurDp = displaySettings.hudShadowBlur.dp,
+                                    alpha = displaySettings.hudShadowAlpha,
+                                    colorInt = displaySettings.hudShadowColor,
+                                    themePrimary = primaryColor,
+                                    shape = shape
+                                )
                                 .clip(shape)
                                 .background(
                                     if (isMondrian) Color.Black
@@ -3556,6 +3725,14 @@ fun VolumeHudOverlay(
                             .fillMaxWidth()
                             .fillMaxHeight()
                             .then(barPadding)
+                            .hudDropShadow(
+                                enabled = displaySettings.hudDropShadow,
+                                blurDp = displaySettings.hudShadowBlur.dp,
+                                alpha = displaySettings.hudShadowAlpha,
+                                colorInt = displaySettings.hudShadowColor,
+                                themePrimary = primaryColor,
+                                shape = barShape
+                            )
                     ) {
                         // Track background container
                         Box(
@@ -3640,6 +3817,14 @@ fun ProgressHudOverlay(
                     .then(roundedPadding)
                     .fillMaxWidth()
                     .height(lineThicknessDp)
+                    .hudDropShadow(
+                        enabled = displaySettings.hudDropShadow,
+                        blurDp = displaySettings.hudShadowBlur.dp,
+                        alpha = displaySettings.hudShadowAlpha,
+                        colorInt = displaySettings.hudShadowColor,
+                        themePrimary = primaryColor,
+                        shape = shape
+                    )
                     .clip(shape)
                     .background(
                         if (isMondrian) Color.Black.copy(alpha = 0.20f)
@@ -3685,6 +3870,14 @@ fun ProgressHudOverlay(
                         .then(if (themeSettings.isRounded) Modifier.padding(vertical = 12.dp) else Modifier)
                         .fillMaxHeight()
                         .width(lineThicknessDp)
+                        .hudDropShadow(
+                            enabled = displaySettings.hudDropShadow,
+                            blurDp = displaySettings.hudShadowBlur.dp,
+                            alpha = displaySettings.hudShadowAlpha,
+                            colorInt = displaySettings.hudShadowColor,
+                            themePrimary = primaryColor,
+                            shape = shape
+                        )
                         .clip(shape)
                         .background(
                             if (isMondrian) Color.Black
@@ -3700,6 +3893,14 @@ fun ProgressHudOverlay(
                 modifier = modifier
                     .fillMaxHeight()
                     .fillMaxWidth()
+                    .hudDropShadow(
+                        enabled = displaySettings.hudDropShadow,
+                        blurDp = displaySettings.hudShadowBlur.dp,
+                        alpha = displaySettings.hudShadowAlpha,
+                        colorInt = displaySettings.hudShadowColor,
+                        themePrimary = primaryColor,
+                        shape = RectangleShape
+                    )
                     .graphicsLayer {
                         val d = durationMsProvider?.invoke() ?: durationMs
                         val p = currentPositionMsProvider?.invoke() ?: currentPositionMs
@@ -3734,6 +3935,8 @@ private fun handleGestureAction(
     onOpenProfilePicker: () -> Unit = {},
     onOpenShareTunes: (() -> Unit)? = null,
     onOpenEditTagsChoice: (() -> Unit)? = null,
+    onOpenAlbumCrossfeed: (() -> Unit)? = null,
+    onOpenDownloadedArtBrowser: (() -> Unit)? = null,
     settingsDataStore: SettingsDataStore? = null,
     gestureBindings: Map<GestureTrigger, GestureBinding>? = null,
     radialSlotIndex: Int? = null,
@@ -3834,6 +4037,9 @@ private fun handleGestureAction(
         GestureAction.SHARE_TUNES -> {
             onOpenShareTunes?.invoke()
         }
+        GestureAction.ALBUM_CROSSFEED -> {
+            onOpenAlbumCrossfeed?.invoke()
+        }
 
         GestureAction.OTHER_OPTION -> {
             if (settingsDataStore != null && coroutineScope != null) {
@@ -3850,57 +4056,114 @@ private fun handleGestureAction(
                         settingsDataStore.getRadialOtherOptionFlow(trig.key, slotIndex).first()
                     }
 
-                    if (effectiveKey != null) {
+                    if (!effectiveKey.isNullOrBlank()) {
                         withContext(Dispatchers.Main) {
-                            when (effectiveKey) {
-                                "ACTION_OPEN_ART_TAGS_EDITOR", "ACTION_REPLACE_ART" -> {
-                                    onOpenSettings(direction)
-                                }
-                                "ACTION_EDIT_TAGS", "ACTION_EDIT_TRACK_TAGS", "ACTION_EDIT_ALBUM_TAGS" -> {
-                                    onOpenEditTagsChoice?.invoke()
-                                }
-                                "ACTION_SHARE_TUNES", "ACTION_SHARE_TRACK_TEXT", "ACTION_SHARE_TRACK_FILE", "ACTION_SHARE_ALBUM_TEXT", "ACTION_SHARE_ALBUM_FILES" -> {
-                                    onOpenShareTunes?.invoke()
-                                }
-                                "ACTION_SONG_PICKER" -> onOpenSongPicker(direction)
-                                "ACTION_SHOW_QUEUE" -> onOpenQueue(direction)
-                                "ACTION_SELECT_ALBUM_VIEW" -> {
-                                    val song = playbackManager.currentSong.value
-                                    if (onOpenSongPickerWithFilter != null) {
-                                        onOpenSongPickerWithFilter(direction, PickerCategory.ALBUMS, song?.artist, song?.album)
-                                    } else {
-                                        onOpenSongPicker(direction)
-                                    }
-                                }
-                                "ACTION_SELECT_ARTIST_VIEW" -> {
-                                    val song = playbackManager.currentSong.value
-                                    if (onOpenSongPickerWithFilter != null) {
-                                        onOpenSongPickerWithFilter(direction, PickerCategory.ARTISTS, song?.artist, null)
-                                    } else {
-                                        onOpenSongPicker(direction)
-                                    }
-                                }
-                                "ACTION_SHOW_QUICK_START" -> onOpenQuickStart()
-                                "ACTION_MENU" -> onOpenSettings(direction)
-                                "ACTION_SELECT_PROFILE" -> onOpenProfilePicker()
-                                "ACTION_DELETE_DOWNLOADED_ART" -> {
-                                    val song = playbackManager.currentSong.value
-                                    if (song != null && musicScanner != null && musicDatabase != null) {
-                                        coroutineScope.launch(Dispatchers.IO) {
-                                            val songsInAlbum = musicDatabase.getSongsByAlbumAndArtist(song.album, song.artist)
-                                            musicScanner.albumArtDownloader.deleteDownloadedArtworkForAlbum(song.album, song.artist, songsInAlbum)
-                                            playbackManager.refreshCurrentSongArtwork()
+                            val mappedAction = GestureAction.fromKey(effectiveKey)
+                            if (mappedAction != GestureAction.UNASSIGNED && mappedAction != GestureAction.OTHER_OPTION) {
+                                handleGestureAction(
+                                    action = mappedAction,
+                                    trigger = trigger,
+                                    playbackManager = playbackManager,
+                                    musicScanner = musicScanner,
+                                    musicDatabase = musicDatabase,
+                                    coroutineScope = coroutineScope,
+                                    context = context,
+                                    onEditTags = onEditTags,
+                                    onOpenSongPicker = onOpenSongPicker,
+                                    onOpenSongPickerWithFilter = onOpenSongPickerWithFilter,
+                                    onOpenQueue = onOpenQueue,
+                                    onOpenSettings = onOpenSettings,
+                                    onOpenQuickStart = onOpenQuickStart,
+                                    onOpenProfilePicker = onOpenProfilePicker,
+                                    onOpenShareTunes = onOpenShareTunes,
+                                    onOpenEditTagsChoice = onOpenEditTagsChoice,
+                                    onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                                    settingsDataStore = settingsDataStore,
+                                    gestureBindings = gestureBindings,
+                                    radialSlotIndex = radialSlotIndex,
+                                    overrideOtherOptionKey = effectiveKey,
+                                    pagerState = pagerState,
+                                    pageCount = pageCount
+                                )
+                            } else {
+                                when (effectiveKey) {
+                                    "ACTION_EDIT_ALBUM_TAGS" -> {
+                                        val song = playbackManager.currentSong.value
+                                        if (song != null && musicDatabase != null) {
+                                            coroutineScope.launch(Dispatchers.IO) {
+                                                val albumSongs = musicDatabase.getSongsByAlbumAndArtist(song.album, song.artist)
+                                                withContext(Dispatchers.Main) {
+                                                    onEditTags?.invoke(albumSongs.ifEmpty { listOf(song) })
+                                                }
+                                            }
+                                        } else {
+                                            onOpenEditTagsChoice?.invoke()
                                         }
                                     }
-                                }
-                                "ACTION_TOGGLE_REPEAT" -> playbackManager.toggleRepeat()
-                                "ACTION_TOGGLE_SHUFFLE" -> playbackManager.toggleShuffle()
-                                "ACTION_SHUFFLE_ALL_SONGS" -> playbackManager.shuffleAllSongs()
-                                "ACTION_PLAY_CURRENT_ARTIST" -> playbackManager.playCurrentArtist()
-                                "ACTION_PLAY_CURRENT_ALBUM" -> playbackManager.playCurrentAlbum()
-                                else -> {
-                                    coroutineScope.launch {
-                                        settingsDataStore.toggleOtherOption(trig.key, effectiveKey)
+                                    "ACTION_EDIT_TRACK_TAGS" -> {
+                                        val song = playbackManager.currentSong.value
+                                        if (song != null) {
+                                            onEditTags?.invoke(listOf(song))
+                                        } else {
+                                            onOpenEditTagsChoice?.invoke()
+                                        }
+                                    }
+                                    "ACTION_OPEN_ART_TAGS_EDITOR", "ACTION_REPLACE_ART" -> {
+                                        if (onOpenDownloadedArtBrowser != null) {
+                                            onOpenDownloadedArtBrowser()
+                                        } else {
+                                            onOpenSettings(direction)
+                                        }
+                                    }
+                                    "ACTION_EDIT_TAGS" -> {
+                                        onOpenEditTagsChoice?.invoke()
+                                    }
+                                    "ACTION_SHARE_TUNES", "ACTION_SHARE_TRACK_TEXT", "ACTION_SHARE_TRACK_FILE", "ACTION_SHARE_ALBUM_TEXT", "ACTION_SHARE_ALBUM_FILES" -> {
+                                        onOpenShareTunes?.invoke()
+                                    }
+                                    "ACTION_ALBUM_CROSSFEED", "com.travelingtunes.app.ACTION_ALBUM_CROSSFEED" -> {
+                                        onOpenAlbumCrossfeed?.invoke()
+                                    }
+                                    "ACTION_SONG_PICKER" -> onOpenSongPicker(direction)
+                                    "ACTION_SHOW_QUEUE" -> onOpenQueue(direction)
+                                    "ACTION_SELECT_ALBUM_VIEW" -> {
+                                        val song = playbackManager.currentSong.value
+                                        if (onOpenSongPickerWithFilter != null) {
+                                            onOpenSongPickerWithFilter(direction, PickerCategory.ALBUMS, song?.artist, song?.album)
+                                        } else {
+                                            onOpenSongPicker(direction)
+                                        }
+                                    }
+                                    "ACTION_SELECT_ARTIST_VIEW" -> {
+                                        val song = playbackManager.currentSong.value
+                                        if (onOpenSongPickerWithFilter != null) {
+                                            onOpenSongPickerWithFilter(direction, PickerCategory.ARTISTS, song?.artist, null)
+                                        } else {
+                                            onOpenSongPicker(direction)
+                                        }
+                                    }
+                                    "ACTION_SHOW_QUICK_START" -> onOpenQuickStart()
+                                    "ACTION_MENU" -> onOpenSettings(direction)
+                                    "ACTION_SELECT_PROFILE" -> onOpenProfilePicker()
+                                    "ACTION_DELETE_DOWNLOADED_ART" -> {
+                                        val song = playbackManager.currentSong.value
+                                        if (song != null && musicScanner != null && musicDatabase != null) {
+                                            coroutineScope.launch(Dispatchers.IO) {
+                                                val songsInAlbum = musicDatabase.getSongsByAlbumAndArtist(song.album, song.artist)
+                                                musicScanner.albumArtDownloader.deleteDownloadedArtworkForAlbum(song.album, song.artist, songsInAlbum)
+                                                playbackManager.refreshCurrentSongArtwork()
+                                            }
+                                        }
+                                    }
+                                    "ACTION_TOGGLE_REPEAT" -> playbackManager.toggleRepeat()
+                                    "ACTION_TOGGLE_SHUFFLE" -> playbackManager.toggleShuffle()
+                                    "ACTION_SHUFFLE_ALL_SONGS" -> playbackManager.shuffleAllSongs()
+                                    "ACTION_PLAY_CURRENT_ARTIST" -> playbackManager.playCurrentArtist()
+                                    "ACTION_PLAY_CURRENT_ALBUM" -> playbackManager.playCurrentAlbum()
+                                    else -> {
+                                        coroutineScope.launch {
+                                            settingsDataStore.toggleOtherOption(trig.key, effectiveKey)
+                                        }
                                     }
                                 }
                             }
@@ -4161,6 +4424,10 @@ fun ScreenRegionIconsOverlay(
     onShowShuffleOptions: () -> Unit,
     onOpenProfilePicker: () -> Unit = {},
     onEditTags: ((List<Song>) -> Unit)? = null,
+    onOpenShareTunes: (() -> Unit)? = null,
+    onOpenEditTagsChoice: (() -> Unit)? = null,
+    onOpenAlbumCrossfeed: (() -> Unit)? = null,
+    onOpenDownloadedArtBrowser: (() -> Unit)? = null,
     numEdgeRegions: Int = 3,
     useArtBindings: Boolean = false,
     dockAdjacentEdge: DockAdjacentEdge? = null,
@@ -4259,24 +4526,28 @@ fun ScreenRegionIconsOverlay(
                                 } else if (action == GestureAction.TOGGLE_SHUFFLE) {
                                     playbackManager.toggleShuffle()
                                 } else if (action != GestureAction.UNASSIGNED) {
-                                    handleGestureAction(
-                                        action = action,
-                                        trigger = trigger,
-                                        playbackManager = playbackManager,
-                                        musicScanner = musicScanner,
-                                        musicDatabase = musicDatabase,
-                                        coroutineScope = coroutineScope,
-                                        context = context,
-                                        onEditTags = onEditTags,
-                                        onOpenSongPicker = onOpenSongPicker,
-                                        onOpenQueue = onOpenQueue,
-                                        onOpenSettings = onOpenSettings,
-                                        onOpenQuickStart = onOpenQuickStart,
-                                        onOpenProfilePicker = onOpenProfilePicker,
-                                        settingsDataStore = effectiveSettingsDataStore,
-                                        gestureBindings = gestureBindings,
-                                        overrideOtherOptionKey = optionKey
-                                    )
+                                        handleGestureAction(
+                                            action = action,
+                                            trigger = trigger,
+                                            playbackManager = playbackManager,
+                                            musicScanner = musicScanner,
+                                            musicDatabase = musicDatabase,
+                                            coroutineScope = coroutineScope,
+                                            context = context,
+                                            onEditTags = onEditTags,
+                                            onOpenSongPicker = onOpenSongPicker,
+                                            onOpenQueue = onOpenQueue,
+                                            onOpenSettings = onOpenSettings,
+                                            onOpenQuickStart = onOpenQuickStart,
+                                            onOpenProfilePicker = onOpenProfilePicker,
+                                            onOpenShareTunes = onOpenShareTunes,
+                                            onOpenEditTagsChoice = onOpenEditTagsChoice,
+                                            onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                                            onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
+                                            settingsDataStore = effectiveSettingsDataStore,
+                                            gestureBindings = gestureBindings,
+                                            overrideOtherOptionKey = optionKey
+                                        )
                                 } else {
                                     onOpenSettings(SlideDirection.BOTTOM)
                                 }
@@ -4301,6 +4572,10 @@ fun ScreenRegionIconsOverlay(
                                         onOpenSettings = onOpenSettings,
                                         onOpenQuickStart = onOpenQuickStart,
                                         onOpenProfilePicker = onOpenProfilePicker,
+                                        onOpenShareTunes = onOpenShareTunes,
+                                        onOpenEditTagsChoice = onOpenEditTagsChoice,
+                                        onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                                        onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
                                         settingsDataStore = effectiveSettingsDataStore,
                                         gestureBindings = gestureBindings,
                                         overrideOtherOptionKey = optionKey
@@ -4408,6 +4683,10 @@ fun ScreenRegionIconsOverlay(
                                         onOpenSettings = onOpenSettings,
                                         onOpenQuickStart = onOpenQuickStart,
                                         onOpenProfilePicker = onOpenProfilePicker,
+                                        onOpenShareTunes = onOpenShareTunes,
+                                        onOpenEditTagsChoice = onOpenEditTagsChoice,
+                                        onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                                        onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
                                         settingsDataStore = effectiveSettingsDataStore,
                                         gestureBindings = gestureBindings,
                                         overrideOtherOptionKey = optionKey
@@ -4436,6 +4715,10 @@ fun ScreenRegionIconsOverlay(
                                         onOpenSettings = onOpenSettings,
                                         onOpenQuickStart = onOpenQuickStart,
                                         onOpenProfilePicker = onOpenProfilePicker,
+                                        onOpenShareTunes = onOpenShareTunes,
+                                        onOpenEditTagsChoice = onOpenEditTagsChoice,
+                                        onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                                        onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
                                         settingsDataStore = effectiveSettingsDataStore,
                                         gestureBindings = gestureBindings,
                                         overrideOtherOptionKey = optionKey

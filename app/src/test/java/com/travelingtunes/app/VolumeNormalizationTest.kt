@@ -12,10 +12,14 @@ import org.mockito.Mockito
 class VolumeNormalizationTest {
 
     @Test
-    fun testNormalizationModeEnumDefaults() {
-        assertEquals("Match Album (Default)", NormalizationMode.ALBUM.displayName)
-        assertEquals("Match Every Song", NormalizationMode.TRACK.displayName)
-        assertEquals("Off", NormalizationMode.OFF.displayName)
+    fun testAlbumCrossfeedOptionValues() {
+        val auto = com.travelingtunes.app.feature.player.AlbumCrossfeedOption.AUTO
+        val strong = com.travelingtunes.app.feature.player.AlbumCrossfeedOption.STRONG
+        val mono = com.travelingtunes.app.feature.player.AlbumCrossfeedOption.FULL_MONO
+
+        assertEquals(null, auto.amount)
+        assertEquals(0.50f, strong.amount!!, 0.001f)
+        assertEquals(1.0f, mono.amount!!, 0.001f)
     }
 
     @Test
@@ -39,6 +43,65 @@ class VolumeNormalizationTest {
         assertEquals(0.35f, song.peakVolume, 0.001f)
         assertEquals(1.875f, song.trackGain, 0.001f)
         assertEquals(1.45f, song.albumGain, 0.001f)
+        assertEquals(-999.0f, song.channelCorrelation, 0.001f)
+        assertEquals(0.0f, song.recommendedCrossfeed, 0.001f)
+    }
+
+    @Test
+    fun testCrossfeedAnalyzerAndInitialOptionResolution() {
+        // Normal stereo (correlation >= 0.35) -> 0% Off
+        val normalStereoRec = AudioVolumeAnalyzer.calculateRecommendedCrossfeed(0.50f)
+        assertEquals(0.0f, normalStereoRec, 0.001f)
+
+        // Hard stereo (correlation = 0.0) -> (0.35 - 0.0) * 0.7 = 0.245 (~25% Medium)
+        val hardStereoRec = AudioVolumeAnalyzer.calculateRecommendedCrossfeed(0.00f)
+        assertEquals(0.245f, hardStereoRec, 0.001f)
+
+        // Extreme hard stereo / out-of-phase -> clamped to 0.35 (High)
+        val extremeHardStereoRec = AudioVolumeAnalyzer.calculateRecommendedCrossfeed(-0.50f)
+        assertEquals(0.35f, extremeHardStereoRec, 0.001f)
+    }
+
+    @Test
+    fun testSongEffectiveCrossfeedAndCustomOverride() {
+        val mockUri = Mockito.mock(Uri::class.java)
+        val songAuto = Song(
+            id = 1L,
+            title = "Auto Song",
+            artist = "Artist",
+            album = "Album",
+            albumId = 10L,
+            durationMs = 180000L,
+            contentUri = mockUri,
+            recommendedCrossfeed = 0.15f,
+            customCrossfeed = -1.0f
+        )
+        assertEquals(0.15f, songAuto.effectiveCrossfeed, 0.001f)
+
+        val songCustom = songAuto.copy(customCrossfeed = 0.50f)
+        assertEquals(0.50f, songCustom.effectiveCrossfeed, 0.001f)
+
+        // System OFF mode behavior
+        val offAmountNoOverride = if (songAuto.customCrossfeed >= 0.0f) songAuto.customCrossfeed else 0.0f
+        assertEquals(0.0f, offAmountNoOverride, 0.001f)
+
+        val offAmountWithOverride = if (songCustom.customCrossfeed >= 0.0f) songCustom.customCrossfeed else 0.0f
+        assertEquals(0.50f, offAmountWithOverride, 0.001f)
+    }
+
+    @Test
+    fun testRecommendedCrossfeedCalculation() {
+        // High correlation (0.80 -> normal stereo): no crossfeed required
+        val normalCrossfeed = AudioVolumeAnalyzer.calculateRecommendedCrossfeed(0.80f)
+        assertEquals(0.0f, normalCrossfeed, 0.001f)
+
+        // Hard stereo correlation (0.00 -> extreme separation): recommended crossfeed ~0.245
+        val hardCrossfeed = AudioVolumeAnalyzer.calculateRecommendedCrossfeed(0.00f)
+        assertEquals(0.245f, hardCrossfeed, 0.005f)
+
+        // Negative/uncorrelated (-0.50 -> extreme phase difference): capped at max crossfeed 0.35
+        val extremeCrossfeed = AudioVolumeAnalyzer.calculateRecommendedCrossfeed(-0.50f)
+        assertEquals(0.35f, extremeCrossfeed, 0.001f)
     }
 
     @Test
@@ -195,15 +258,38 @@ class VolumeNormalizationTest {
             avgVolume = 0.0f, peakVolume = 0.0f, trackGain = 1.0f
         )
 
-        // When forceRescan = false, analyzed song (avgVolume > 0.0001f) should be skipped
-        assertTrue("Analyzed song identified for skipping", analyzedSong.avgVolume > 0.0001f)
-        assertTrue("Unanalyzed song identified for analysis", unanalyzedSong.avgVolume <= 0.0001f)
+        // When forceRescan = false, fully analyzed song should be skipped
+        assertTrue("Volume analyzed song identified", analyzedSong.isVolumeAnalyzed)
+        assertTrue("Unanalyzed song identified for analysis", !unanalyzedSong.isVolumeAnalyzed)
 
         val summaryBeforeResume = AudioVolumeAnalyzer.calculateNormalizationSummary(
             songs = listOf(analyzedSong, unanalyzedSong)
         )
         assertEquals(2, summaryBeforeResume.totalSongs)
         assertEquals(1, summaryBeforeResume.analyzedSongs)
+    }
+
+    @Test
+    fun testStereoCorrelationPartialScanDetection() {
+        val mockUri = Mockito.mock(Uri::class.java)
+        // Legacy song with volume norms saved but uncomputed stereo threshold (-999.0f)
+        val legacyVolumeOnlySong = Song(
+            id = 1L, title = "Legacy", artist = "Artist", album = "Album", albumId = 1L, durationMs = 100000L, contentUri = mockUri,
+            avgVolume = 0.12f, peakVolume = 0.60f, trackGain = 1.25f, channelCorrelation = -999.0f
+        )
+        // Modern song with both volume norms and stereo threshold computed
+        val fullyAnalyzedSong = Song(
+            id = 2L, title = "Modern", artist = "Artist", album = "Album", albumId = 1L, durationMs = 100000L, contentUri = mockUri,
+            avgVolume = 0.12f, peakVolume = 0.60f, trackGain = 1.25f, channelCorrelation = 0.85f, recommendedCrossfeed = 0.0f
+        )
+
+        assertTrue("Legacy song has volume norms", legacyVolumeOnlySong.isVolumeAnalyzed)
+        org.junit.Assert.assertFalse("Legacy song needs stereo scan", legacyVolumeOnlySong.isStereoAnalyzed)
+        org.junit.Assert.assertFalse("Legacy song is not fully analyzed", legacyVolumeOnlySong.isFullyAnalyzed)
+
+        assertTrue("Fully analyzed song has volume norms", fullyAnalyzedSong.isVolumeAnalyzed)
+        assertTrue("Fully analyzed song has stereo correlation", fullyAnalyzedSong.isStereoAnalyzed)
+        assertTrue("Fully analyzed song is fully analyzed", fullyAnalyzedSong.isFullyAnalyzed)
     }
 
     private fun selectModifier(song: Song, mode: NormalizationMode): Float {

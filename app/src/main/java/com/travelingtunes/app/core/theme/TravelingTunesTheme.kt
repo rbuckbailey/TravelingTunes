@@ -221,12 +221,19 @@ fun adjustContrastForBackground(
     val textInt = (textColor.toArgb() and 0x00FFFFFF) or -0x1000000
 
     val currentContrast = calculateWcagContrast(textInt, bgInt)
-    if (currentContrast >= minContrastRatio) {
-        return textColor
-    }
 
-    // Pass 1: If in Matched Theme, cycle through matched swatches to select high-contrast title color
+    // Pass 1: If in Matched Theme, cycle through matched swatches to select high-contrast title color, PREFERRING colorful swatches over black/white/grey
     if (isMatchedTheme && matchedSwatches.isNotEmpty()) {
+        val bestColorMatched = matchedSwatches.find { swatchInt ->
+            val swatchOpaque = (swatchInt and 0x00FFFFFF) or -0x1000000
+            val hsl = FloatArray(3)
+            rgbToHsl(swatchOpaque, hsl)
+            hsl[1] >= 0.10f && calculateWcagContrast(swatchOpaque, bgInt) >= minContrastRatio
+        }
+        if (bestColorMatched != null) {
+            return Color((bestColorMatched and 0x00FFFFFF) or -0x1000000)
+        }
+
         val bestMatched = matchedSwatches.find { swatchInt ->
             val swatchOpaque = (swatchInt and 0x00FFFFFF) or -0x1000000
             calculateWcagContrast(swatchOpaque, bgInt) >= minContrastRatio
@@ -234,11 +241,23 @@ fun adjustContrastForBackground(
         if (bestMatched != null) {
             return Color((bestMatched and 0x00FFFFFF) or -0x1000000)
         }
+
+        val whiteContrast = calculateWcagContrast(android.graphics.Color.WHITE, bgInt)
+        val blackContrast = calculateWcagContrast(android.graphics.Color.BLACK, bgInt)
+        return if (whiteContrast >= blackContrast) Color.White else Color.Black
+    }
+
+    val textHsl = FloatArray(3)
+    rgbToHsl(textInt, textHsl)
+    val isTextColor = textHsl[1] >= 0.12f
+
+    if (currentContrast >= minContrastRatio && (isTextColor || !isMatchedTheme)) {
+        return textColor
     }
 
     // Pass 2: Static / Custom theme pass: Alter Brightness & Saturation via HSL to make text stand out
     val hsl = FloatArray(3)
-    ColorUtils.colorToHSL(textInt, hsl)
+    rgbToHsl(textInt, hsl)
 
     val bgLum = calculateLuminance(bgInt)
     val isBgDark = bgLum < 0.5
@@ -254,7 +273,7 @@ fun adjustContrastForBackground(
             hsl[2] = (hsl[2] - 0.08f * step).coerceIn(0.0f, 0.35f)
         }
 
-        val rawAdjustedInt = ColorUtils.HSLToColor(hsl)
+        val rawAdjustedInt = hslToRgb(hsl)
         val adjustedColorInt = (rawAdjustedInt and 0x00FFFFFF) or -0x1000000
 
         val contrast = calculateWcagContrast(adjustedColorInt, bgInt)
@@ -305,6 +324,31 @@ fun rgbToHsl(colorInt: Int, outHsl: FloatArray) {
     outHsl[2] = l
 }
 
+fun hslToRgb(hsl: FloatArray): Int {
+    val h = (hsl[0] % 360f + 360f) % 360f
+    val s = hsl[1].coerceIn(0f, 1f)
+    val l = hsl[2].coerceIn(0f, 1f)
+
+    val c = (1f - kotlin.math.abs(2f * l - 1f)) * s
+    val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
+    val m = l - c / 2f
+
+    val (r1, g1, b1) = when {
+        h < 60f -> Triple(c, x, 0f)
+        h < 120f -> Triple(x, c, 0f)
+        h < 180f -> Triple(0f, c, x)
+        h < 240f -> Triple(0f, x, c)
+        h < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+
+    val r = ((r1 + m) * 255f).toInt().coerceIn(0, 255)
+    val g = ((g1 + m) * 255f).toInt().coerceIn(0, 255)
+    val b = ((b1 + m) * 255f).toInt().coerceIn(0, 255)
+
+    return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+}
+
 fun colorDistanceLAB(c1: Int, c2: Int): Double {
     fun rgbToLab(colorInt: Int): DoubleArray {
         var r = ((colorInt shr 16) and 0xFF) / 255.0
@@ -348,7 +392,7 @@ fun adjustSecondaryContrastForBackground(
     backgroundColor: Color,
     matchedSwatches: List<Int> = emptyList(),
     isMatchedTheme: Boolean = false,
-    minContrastRatio: Double = 4.5
+    minContrastRatio: Double = 3.5
 ): Color {
     val bgInt = (backgroundColor.toArgb() and 0x00FFFFFF) or -0x1000000
     val primaryInt = (primaryColor.toArgb() and 0x00FFFFFF) or -0x1000000
@@ -370,45 +414,36 @@ fun adjustSecondaryContrastForBackground(
         return secondaryColor
     }
 
+    // Try improving contrast of current secondaryColor if it's already colorful
+    if (secHsl[1] >= 0.10f) {
+        val improvedSecInt = AlbumArtColorExtractor.improveContrastHsl(secInt, bgInt, minContrastRatio)
+        val contrastToBg = calculateWcagContrast(improvedSecInt, bgInt)
+        val distToPrimary = colorDistanceLAB(improvedSecInt, primaryInt)
+        val improvedHsl = FloatArray(3)
+        rgbToHsl(improvedSecInt, improvedHsl)
+        val hueDiff = calculateHueDifferenceDegrees(primaryHsl[0], improvedHsl[0])
+
+        if (contrastToBg >= minContrastRatio && distToPrimary >= 18.0 && (primaryHsl[1] < 0.15f || hueDiff >= 15f)) {
+            return Color(improvedSecInt)
+        }
+    }
+
     if (isMatchedTheme && matchedSwatches.isNotEmpty()) {
-        // Pass 1: Strict search through matchedSwatches (bg contrast >= minContrastRatio, distToPrimary >= 25.0, hueDiff >= 25)
-        val bestDistinctSwatch = matchedSwatches.find { swatchInt ->
-            val swatchOpaque = (swatchInt and 0x00FFFFFF) or -0x1000000
+        // Pass 1a: Strict search through matchedSwatches PREFERRING colorful swatches
+        val bestColorSwatch = matchedSwatches.map { (it and 0x00FFFFFF) or -0x1000000 }.find { swatchOpaque ->
             if (swatchOpaque == primaryInt) return@find false
-
-            val contrastToBg = calculateWcagContrast(swatchOpaque, bgInt)
-            if (contrastToBg < minContrastRatio) return@find false
-
-            val distToPrimary = colorDistanceLAB(swatchOpaque, primaryInt)
-            if (distToPrimary < 25.0) return@find false
 
             val candHsl = FloatArray(3)
             rgbToHsl(swatchOpaque, candHsl)
-            if (primaryHsl[1] >= 0.15f && candHsl[1] >= 0.15f) {
-                val hueDiff = calculateHueDifferenceDegrees(primaryHsl[0], candHsl[0])
-                if (hueDiff < 25f) return@find false
-            }
+            if (candHsl[1] < 0.10f) return@find false
 
-            true
-        }
-
-        if (bestDistinctSwatch != null) {
-            return Color((bestDistinctSwatch and 0x00FFFFFF) or -0x1000000)
-        }
-
-        // Pass 2: Relaxed search through matchedSwatches (bg contrast >= minContrastRatio, distToPrimary >= 18.0)
-        val relaxedSwatch = matchedSwatches.find { swatchInt ->
-            val swatchOpaque = (swatchInt and 0x00FFFFFF) or -0x1000000
-            if (swatchOpaque == primaryInt) return@find false
-
-            val contrastToBg = calculateWcagContrast(swatchOpaque, bgInt)
+            val improvedInt = AlbumArtColorExtractor.improveContrastHsl(swatchOpaque, bgInt, minContrastRatio)
+            val contrastToBg = calculateWcagContrast(improvedInt, bgInt)
             if (contrastToBg < minContrastRatio) return@find false
 
-            val distToPrimary = colorDistanceLAB(swatchOpaque, primaryInt)
+            val distToPrimary = colorDistanceLAB(improvedInt, primaryInt)
             if (distToPrimary < 18.0) return@find false
 
-            val candHsl = FloatArray(3)
-            rgbToHsl(swatchOpaque, candHsl)
             if (primaryHsl[1] >= 0.15f && candHsl[1] >= 0.15f) {
                 val hueDiff = calculateHueDifferenceDegrees(primaryHsl[0], candHsl[0])
                 if (hueDiff < 18f) return@find false
@@ -417,16 +452,136 @@ fun adjustSecondaryContrastForBackground(
             true
         }
 
+        if (bestColorSwatch != null) {
+            val improvedInt = AlbumArtColorExtractor.improveContrastHsl(bestColorSwatch, bgInt, minContrastRatio)
+            return Color(improvedInt)
+        }
+
+        // Pass 1b: Strict search through colorful matchedSwatches
+        val bestDistinctSwatch = matchedSwatches.find { swatchInt ->
+            val swatchOpaque = (swatchInt and 0x00FFFFFF) or -0x1000000
+            if (swatchOpaque == primaryInt) return@find false
+
+            val candHsl = FloatArray(3)
+            rgbToHsl(swatchOpaque, candHsl)
+            if (candHsl[1] < 0.10f) return@find false
+
+            val improvedInt = AlbumArtColorExtractor.improveContrastHsl(swatchOpaque, bgInt, minContrastRatio)
+            val contrastToBg = calculateWcagContrast(improvedInt, bgInt)
+            if (contrastToBg < minContrastRatio) return@find false
+
+            val distToPrimary = colorDistanceLAB(improvedInt, primaryInt)
+            if (distToPrimary < 18.0) return@find false
+
+            val improvedHsl = FloatArray(3)
+            rgbToHsl(improvedInt, improvedHsl)
+            if (primaryHsl[1] >= 0.15f && improvedHsl[1] >= 0.15f) {
+                val hueDiff = calculateHueDifferenceDegrees(primaryHsl[0], improvedHsl[0])
+                if (hueDiff < 18f) return@find false
+            }
+
+            true
+        }
+
+        if (bestDistinctSwatch != null) {
+            val swatchOpaque = (bestDistinctSwatch and 0x00FFFFFF) or -0x1000000
+            val improvedInt = AlbumArtColorExtractor.improveContrastHsl(swatchOpaque, bgInt, minContrastRatio)
+            return Color(improvedInt)
+        }
+
+        // Pass 2: Relaxed search through colorful matchedSwatches
+        val relaxedSwatch = matchedSwatches.find { swatchInt ->
+            val swatchOpaque = (swatchInt and 0x00FFFFFF) or -0x1000000
+            if (swatchOpaque == primaryInt) return@find false
+
+            val candHsl = FloatArray(3)
+            rgbToHsl(swatchOpaque, candHsl)
+            if (candHsl[1] < 0.10f) return@find false
+
+            val improvedInt = AlbumArtColorExtractor.improveContrastHsl(swatchOpaque, bgInt, minContrastRatio)
+            val contrastToBg = calculateWcagContrast(improvedInt, bgInt)
+            if (contrastToBg < minContrastRatio) return@find false
+
+            val distToPrimary = colorDistanceLAB(improvedInt, primaryInt)
+            if (distToPrimary < 18.0) return@find false
+
+            val improvedHsl = FloatArray(3)
+            rgbToHsl(improvedInt, improvedHsl)
+            if (primaryHsl[1] >= 0.15f && improvedHsl[1] >= 0.15f) {
+                val hueDiff = calculateHueDifferenceDegrees(primaryHsl[0], improvedHsl[0])
+                if (hueDiff < 18f) return@find false
+            }
+
+            true
+        }
+
         if (relaxedSwatch != null) {
-            return Color((relaxedSwatch and 0x00FFFFFF) or -0x1000000)
+            val swatchOpaque = (relaxedSwatch and 0x00FFFFFF) or -0x1000000
+            val improvedInt = AlbumArtColorExtractor.improveContrastHsl(swatchOpaque, bgInt, minContrastRatio)
+            return Color(improvedInt)
         }
     }
 
-    // Pass 3: Synthesize a secondary color by blending primary color with black/white
+    // Pass 3: Synthesize a distinct secondary color with complementary hue and lightness
     val bgLum = calculateLuminance(bgInt)
     val isBgLight = bgLum > 0.45
+
+    val bgHsl = FloatArray(3)
+    rgbToHsl(bgInt, bgHsl)
+
+    if (primaryHsl[1] >= 0.10f) {
+        val synthHsl = FloatArray(3)
+        synthHsl[0] = (primaryHsl[0] + 180f) % 360f
+        synthHsl[1] = primaryHsl[1].coerceIn(0.40f, 0.90f)
+        synthHsl[2] = if (isBgLight) 0.28f else 0.72f
+
+        val synthInt = AlbumArtColorExtractor.improveContrastHsl((hslToRgb(synthHsl) and 0x00FFFFFF) or -0x1000000, bgInt, minContrastRatio)
+        val contrast = calculateWcagContrast(synthInt, bgInt)
+        val dist = colorDistanceLAB(synthInt, primaryInt)
+
+        if (contrast >= minContrastRatio && dist >= 18.0) {
+            return Color(synthInt)
+        }
+    }
+
+    // Try extracting hue from matchedSwatches if primary is white/black
+    val colorfulSwatch = matchedSwatches.map { (it and 0x00FFFFFF) or -0x1000000 }.firstOrNull { swatchOpaque ->
+        val candHsl = FloatArray(3)
+        rgbToHsl(swatchOpaque, candHsl)
+        candHsl[1] >= 0.10f
+    }
+
+    if (colorfulSwatch != null) {
+        val candHsl = FloatArray(3)
+        rgbToHsl(colorfulSwatch, candHsl)
+        val synthHsl = FloatArray(3)
+        synthHsl[0] = candHsl[0]
+        synthHsl[1] = candHsl[1].coerceIn(0.40f, 0.90f)
+        synthHsl[2] = if (isBgLight) 0.28f else 0.72f
+
+        val synthInt = AlbumArtColorExtractor.improveContrastHsl((hslToRgb(synthHsl) and 0x00FFFFFF) or -0x1000000, bgInt, minContrastRatio)
+        val dist = colorDistanceLAB(synthInt, primaryInt)
+        if (dist >= 18.0) {
+            return Color(synthInt)
+        }
+    }
+
+    // Try background hue if background is colored
+    if (bgHsl[1] >= 0.10f) {
+        val synthHsl = FloatArray(3)
+        synthHsl[0] = (bgHsl[0] + 120f) % 360f
+        synthHsl[1] = bgHsl[1].coerceIn(0.35f, 0.85f)
+        synthHsl[2] = if (isBgLight) 0.28f else 0.72f
+
+        val synthInt = AlbumArtColorExtractor.improveContrastHsl((hslToRgb(synthHsl) and 0x00FFFFFF) or -0x1000000, bgInt, minContrastRatio)
+        val dist = colorDistanceLAB(synthInt, primaryInt)
+        if (dist >= 18.0) {
+            return Color(synthInt)
+        }
+    }
+
     val blendTarget = if (isBgLight) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-    val blendedSecondaryInt = ColorUtils.blendARGB(primaryInt, blendTarget, 0.30f)
+    val blendedSecondaryInt = ColorUtils.blendARGB(primaryInt, blendTarget, 0.35f)
 
     if (calculateWcagContrast(blendedSecondaryInt, bgInt) >= minContrastRatio) {
         return Color(blendedSecondaryInt)

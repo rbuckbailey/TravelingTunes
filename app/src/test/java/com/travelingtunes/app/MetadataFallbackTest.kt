@@ -92,6 +92,24 @@ class MetadataFallbackTest {
         assertEquals("Make Yourself", resolveAlbum(null, relativePath))
         assertEquals("Make Yourself", resolveAlbum("Unknown Album", relativePath))
         assertEquals("Make Yourself", resolveAlbum("<unknown>", relativePath))
+
+        assertEquals("Make Yourself", com.travelingtunes.app.core.media.FolderUtils.resolveAlbumName("Unknown", relativePath))
+        assertEquals("Make Yourself", com.travelingtunes.app.core.media.FolderUtils.resolveAlbumName("", relativePath))
+    }
+
+    @Test
+    fun testDiscSubfolderParsing() {
+        val p1 = com.travelingtunes.app.core.media.FolderUtils.parseFolderAndDisc("Rock/Pink Floyd/The Wall/Disc 1")
+        assertEquals("Rock/Pink Floyd/The Wall", p1.albumFolder)
+        assertEquals(1, p1.extractedDiscNumber)
+
+        val p2 = com.travelingtunes.app.core.media.FolderUtils.parseFolderAndDisc("Rock/Pink Floyd/The Wall/CD 02")
+        assertEquals("Rock/Pink Floyd/The Wall", p2.albumFolder)
+        assertEquals(2, p2.extractedDiscNumber)
+
+        val p3 = com.travelingtunes.app.core.media.FolderUtils.parseFolderAndDisc("Rock/Incubus/Make Yourself")
+        assertEquals("Rock/Incubus/Make Yourself", p3.albumFolder)
+        assertEquals(0, p3.extractedDiscNumber)
     }
 
     @Test

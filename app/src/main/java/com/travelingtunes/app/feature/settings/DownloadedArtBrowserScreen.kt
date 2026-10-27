@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import com.travelingtunes.app.core.theme.AlbumArtColorCache
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.rememberScrollState
@@ -168,6 +169,7 @@ fun DownloadedArtBrowserScreen(
     if (shareTunesSong != null) {
         com.travelingtunes.app.feature.player.ShareTunesDialog(
             song = shareTunesSong,
+            musicDatabase = musicDatabase,
             onDismissRequest = { shareTunesSong = null },
             onShare = { scope, format ->
                 val targetSong = shareTunesSong ?: return@ShareTunesDialog
@@ -603,7 +605,7 @@ fun DownloadedArtBrowserScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                items(filteredAlbums, key = { album -> "${album.artist}_${album.album}" }) { albumInfo ->
+                                itemsIndexed(filteredAlbums, key = { index, album -> "${album.artist}_${album.album}_$index" }) { _, albumInfo ->
                                     val isSelected = selectedAlbums.contains(albumInfo)
                                     AlbumArtBrowserItemRow(
                                         albumInfo = albumInfo,
@@ -673,7 +675,7 @@ fun DownloadedArtBrowserScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                items(filteredSongs, key = { song -> song.id }) { song ->
+                                itemsIndexed(filteredSongs, key = { index, song -> "${song.id}_$index" }) { _, song ->
                                     val isSelected = selectedSongs.contains(song)
                                     TrackItemRow(
                                         song = song,
@@ -698,7 +700,7 @@ fun DownloadedArtBrowserScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                items(filteredArtists, key = { artist -> artist }) { artist ->
+                                itemsIndexed(filteredArtists, key = { index, artist -> "${artist}_$index" }) { _, artist ->
                                     val artistSongs = remember(artist, allSongs) { allSongs.filter { it.artist.equals(artist, ignoreCase = true) } }
                                     GroupItemRow(
                                         title = artist,
@@ -718,7 +720,7 @@ fun DownloadedArtBrowserScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                items(filteredGenres, key = { genre -> genre }) { genre ->
+                                itemsIndexed(filteredGenres, key = { index, genre -> "${genre}_$index" }) { _, genre ->
                                     val genreSongs = remember(genre, allSongs) { allSongs.filter { it.genre.equals(genre, ignoreCase = true) } }
                                     GroupItemRow(
                                         title = genre,
@@ -738,7 +740,7 @@ fun DownloadedArtBrowserScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                items(filteredFolders, key = { folder -> folder }) { folder ->
+                                itemsIndexed(filteredFolders, key = { index, folder -> "${folder}_$index" }) { _, folder ->
                                     val folderSongs = remember(folder, allSongs) { allSongs.filter { it.folderPath.equals(folder, ignoreCase = true) } }
                                     GroupItemRow(
                                         title = folder.substringAfterLast('/'),
@@ -2618,7 +2620,7 @@ private fun CopyArtworkDialog(
                             .fillMaxWidth()
                             .heightIn(max = 240.dp)
                     ) {
-                        items(filteredTargets, key = { "${it.artist}_${it.album}" }) { target ->
+                        itemsIndexed(filteredTargets, key = { index, target -> "${target.artist}_${target.album}_$index" }) { _, target ->
                             val isSelected = selectedTargets.contains(target)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

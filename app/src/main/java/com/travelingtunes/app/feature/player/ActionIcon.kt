@@ -24,6 +24,27 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.BlurCircular
+import androidx.compose.material.icons.filled.BorderColor
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Filter3
+import androidx.compose.material.icons.filled.FilterNone
+import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.NoiseAware
+import androidx.compose.material.icons.filled.Opacity
+import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.SurroundSound
+import androidx.compose.material.icons.filled.Title
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AlignHorizontalCenter
@@ -109,12 +130,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -370,6 +395,14 @@ fun ActionIcon(
                 )
             }
 
+            GestureAction.ALBUM_CROSSFEED -> {
+                CrossfeedHeadphonesIcon(
+                    tint = effectiveTint,
+                    iconSize = iconSize,
+                    modifier = modifier
+                )
+            }
+
             GestureAction.SELECT_PROFILE -> {
                 val emoji = activeProfileEmoji.takeUnless { it.isNullOrBlank() } ?: "🏷️"
                 MonochromeEmojiIcon(
@@ -547,6 +580,15 @@ fun ConfigOptionIcon(
         return
     }
 
+    if (optionKey.equals("ACTION_ALBUM_CROSSFEED", ignoreCase = true)) {
+        CrossfeedHeadphonesIcon(
+            tint = tint,
+            iconSize = iconSize,
+            modifier = modifier
+        )
+        return
+    }
+
     if (optionKey.equals("ACTION_EDIT_TAGS", ignoreCase = true) ||
         optionKey.equals("ACTION_EDIT_TRACK_TAGS", ignoreCase = true) ||
         optionKey.equals("ACTION_EDIT_ALBUM_TAGS", ignoreCase = true) ||
@@ -701,10 +743,13 @@ private fun getConfigOptionIconVector(optionKey: String): Pair<ImageVector, Imag
         "DISPLAY_albumItalic" -> Icons.Default.FormatItalic to Icons.Default.Album
         "DISPLAY_albumUnderline" -> Icons.Default.FormatUnderlined to Icons.Default.Album
 
-        // Title Shrink/Scroll
+        // Title Shrink/Scroll & Typography
         "DISPLAY_titleShrinkInPortrait" -> Icons.Default.Compress to null
         "DISPLAY_titleShrinkLong" -> Icons.Default.FitScreen to null
         "DISPLAY_titleScrollLong" -> Icons.Default.SwapHoriz to null
+        "DISPLAY_titleDropShadow" -> Icons.Default.Layers to Icons.Default.Title
+        "DISPLAY_titleSolidShadow" -> Icons.Default.CheckBoxOutlineBlank to Icons.Default.Title
+        "DISPLAY_titleStrokeText" -> Icons.Default.BorderColor to Icons.Default.Title
 
         // Art, HUD & Display
         "DISPLAY_showAlbumArt" -> Icons.Default.Image to null
@@ -720,6 +765,25 @@ private fun getConfigOptionIconVector(optionKey: String): Pair<ImageVector, Imag
         "ART_ALIGN_LAND_CENTER" -> Icons.Default.AlignHorizontalCenter to null
         "ART_ALIGN_LAND_RIGHT" -> Icons.AutoMirrored.Filled.AlignHorizontalRight to null
 
+        "DISPLAY_stretchArt" -> Icons.Default.AspectRatio to null
+        "DISPLAY_echoArtEnabled" -> Icons.Default.FilterNone to null
+        "DISPLAY_blurArtEnabled" -> Icons.Default.BlurCircular to null
+        "DISPLAY_blurArtRadius" -> Icons.Default.BlurOn to null
+        "DISPLAY_echoArtCount" -> Icons.Default.Filter3 to null
+        "DISPLAY_echoFadeSpread" -> Icons.Default.Gradient to null
+        "DISPLAY_echoBaseAlpha" -> Icons.Default.Opacity to null
+        "DISPLAY_stretchBlendPoint" -> Icons.Default.Straighten to null
+        "DISPLAY_stretchBlendDistance" -> Icons.Default.LinearScale to null
+        "DISPLAY_stretchSampleWidth" -> Icons.Default.Tune to null
+        "DISPLAY_stretchFadeEdge" -> Icons.Default.Gradient to null
+        "DISPLAY_blendPretreatment" -> Icons.Default.AutoFixHigh to null
+        "DISPLAY_adaptiveDockedArt" -> Icons.Default.VerticalSplit to null
+        "DISPLAY_separateTouchZones" -> Icons.Default.TouchApp to null
+
+        "ACTION_OPEN_ART_TAGS_EDITOR" -> Icons.Default.Edit to Icons.Default.Image
+        "ACTION_REPLACE_ART" -> Icons.Default.AutoFixHigh to Icons.Default.Image
+        "ACTION_DELETE_DOWNLOADED_ART" -> Icons.Default.Delete to Icons.Default.Image
+
         "HUD_TYPE_NONE" -> Icons.Default.VisibilityOff to null
         "HUD_TYPE_EDGE_HUD" -> Icons.Default.BorderOuter to null
         "HUD_TYPE_NUMBER" -> Icons.Default.LinearScale to null
@@ -728,6 +792,7 @@ private fun getConfigOptionIconVector(optionKey: String): Pair<ImageVector, Imag
         "SCRUB_HUD_TYPE_EDGE_HUD" -> Icons.Default.BorderBottom to null
         "SCRUB_HUD_TYPE_POPUP" -> Icons.AutoMirrored.Filled.ShortText to null
         "SCRUB_HUD_TYPE_BAR_PROGRESS" -> Icons.Default.HorizontalRule to null
+        "DISPLAY_hudDropShadow" -> Icons.Default.Layers to Icons.Default.BarChart
 
         "DISPLAY_volumeAlwaysOn" -> Icons.Default.LockClock to null
         "DISPLAY_showStatusBar" -> Icons.Default.SignalCellular4Bar to null
@@ -736,10 +801,41 @@ private fun getConfigOptionIconVector(optionKey: String): Pair<ImageVector, Imag
         "DISPLAY_immersiveMode" -> Icons.Default.Tv to null
 
         // Library & Auto
+        "ACTION_SONG_PICKER" -> Icons.AutoMirrored.Filled.QueueMusic to null
+        "ACTION_SELECT_ALBUM_VIEW" -> Icons.Default.Album to null
+        "ACTION_SELECT_ARTIST_VIEW" -> Icons.Default.Person to null
+        "ACTION_SHOW_QUEUE" -> Icons.AutoMirrored.Filled.PlaylistPlay to null
+        "ACTION_EDIT_TAGS", "ACTION_EDIT_TRACK_TAGS", "ACTION_EDIT_ALBUM_TAGS" -> Icons.Default.Edit to Icons.Default.LocalOffer
         "ACTION_SHARE_TUNES", "ACTION_SHARE_TRACK_TEXT", "ACTION_SHARE_TRACK_FILE",
         "ACTION_SHARE_ALBUM_TEXT", "ACTION_SHARE_ALBUM_FILES" -> Icons.Default.Share to null
+        "ACTION_ALBUM_CROSSFEED" -> Icons.Default.Tune to null
+        "ACTION_DUPLICATE_TRACK_IDENTIFIER" -> Icons.Default.ContentCopy to Icons.Default.MusicNote
         "LIBRARY_autoRescan" -> Icons.Default.Sync to null
         "LIBRARY_gpsVolume" -> Icons.Default.Speed to null
+        "LIBRARY_pickerAlphabetBarOnLeft" -> Icons.AutoMirrored.Filled.Sort to Icons.AutoMirrored.Filled.FormatAlignLeft
+
+        // Playback & Denoise / Normalization
+        "DENOISE_FILTER_OFF" -> Icons.AutoMirrored.Filled.VolumeOff to null
+        "DENOISE_FILTER_LIBSPECBLEACH" -> Icons.Default.GraphicEq to null
+        "DENOISE_FILTER_AUDIO_DENOISE" -> Icons.Default.SurroundSound to null
+        "DENOISE_FILTER_WEBRTC" -> Icons.Default.NoiseAware to null
+        "DENOISE_DAMPENING_INTENSITY" -> Icons.Default.Equalizer to null
+
+        "NORMALIZATION_MODE_OFF" -> Icons.AutoMirrored.Filled.VolumeOff to null
+        "NORMALIZATION_MODE_ALBUM" -> Icons.AutoMirrored.Filled.VolumeUp to Icons.Default.Album
+        "NORMALIZATION_MODE_TRACK" -> Icons.AutoMirrored.Filled.VolumeUp to Icons.Default.MusicNote
+
+        "ACTION_TOGGLE_REPEAT" -> Icons.Default.Repeat to null
+        "ACTION_TOGGLE_SHUFFLE" -> Icons.Default.Shuffle to null
+        "ACTION_SHUFFLE_ALL_SONGS" -> Icons.Default.Shuffle to Icons.Default.MusicNote
+        "ACTION_PLAY_CURRENT_ARTIST" -> Icons.Default.PlayArrow to Icons.Default.Person
+        "ACTION_PLAY_CURRENT_ALBUM" -> Icons.Default.PlayArrow to Icons.Default.Album
+
+        // App, Settings & Traveling Mode
+        "ACTION_MENU" -> Icons.Default.Settings to null
+        "ACTION_SHOW_QUICK_START" -> Icons.AutoMirrored.Filled.Help to null
+        "ACTION_SELECT_PROFILE" -> Icons.Default.AccountCircle to null
+
         "AUTO_drivingMode" -> Icons.Default.DirectionsCar to null
         "AUTO_autoEnableDrivingMode" -> Icons.Default.TimeToLeave to null
         "AUTO_speedVolume" -> Icons.Default.CarRental to null
@@ -902,4 +998,145 @@ private fun getActionAlpha(
         GestureAction.PLAY_PAUSE -> if (isPlaying) 1.0f else 0.55f
         else -> 1.0f
     }
+}
+
+@Composable
+fun CrossfeedHeadphonesIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    iconSize: Dp = 28.dp
+) {
+    Canvas(
+        modifier = modifier.size(iconSize)
+    ) {
+        val w = size.width
+        val h = size.height
+        val strokeW = (w * 0.075f).coerceAtLeast(1.5f)
+
+        // 1. Headband Arc
+        val headbandTop = h * 0.08f
+        val headbandLeft = w * 0.17f
+        val headbandSize = w * 0.66f
+        drawArc(
+            color = tint,
+            startAngle = 190f,
+            sweepAngle = 160f,
+            useCenter = false,
+            topLeft = Offset(headbandLeft, headbandTop),
+            size = Size(headbandSize, headbandSize),
+            style = Stroke(width = strokeW, cap = StrokeCap.Round)
+        )
+
+        // Headband stems connecting to earcups
+        val stemW = w * 0.06f
+        val stemH = h * 0.10f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.18f, h * 0.35f),
+            size = Size(stemW, stemH),
+            cornerRadius = CornerRadius(w * 0.02f)
+        )
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.76f, h * 0.35f),
+            size = Size(stemW, stemH),
+            cornerRadius = CornerRadius(w * 0.02f)
+        )
+
+        // 2. Earcups (Left and Right Cans)
+        val canW = w * 0.15f
+        val canH = h * 0.42f
+        val canRadius = CornerRadius(w * 0.05f)
+
+        // Left Can
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.11f, h * 0.42f),
+            size = Size(canW, canH),
+            cornerRadius = canRadius
+        )
+        // Left Earpad Cushion Detail
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.23f, h * 0.47f),
+            size = Size(w * 0.04f, h * 0.32f),
+            cornerRadius = CornerRadius(w * 0.02f)
+        )
+
+        // Right Can
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.74f, h * 0.42f),
+            size = Size(canW, canH),
+            cornerRadius = canRadius
+        )
+        // Right Earpad Cushion Detail
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.73f, h * 0.47f),
+            size = Size(w * 0.04f, h * 0.32f),
+            cornerRadius = CornerRadius(w * 0.02f)
+        )
+
+        // 3. Crossed Audio Waves between the cans
+        val waveStrokeW = (w * 0.065f).coerceAtLeast(1.2f)
+        val amp = w * 0.055f
+
+        val wave1Start = Offset(w * 0.31f, h * 0.46f)
+        val wave1End = Offset(w * 0.69f, h * 0.78f)
+        val wave1Path = buildCrossedWavePath(wave1Start, wave1End, cycles = 1.5f, amplitude = amp)
+
+        val wave2Start = Offset(w * 0.31f, h * 0.78f)
+        val wave2End = Offset(w * 0.69f, h * 0.46f)
+        val wave2Path = buildCrossedWavePath(wave2Start, wave2End, cycles = 1.5f, amplitude = amp)
+
+        drawPath(
+            path = wave1Path,
+            color = tint,
+            style = Stroke(width = waveStrokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        drawPath(
+            path = wave2Path,
+            color = tint,
+            style = Stroke(width = waveStrokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+private fun buildCrossedWavePath(
+    start: Offset,
+    end: Offset,
+    cycles: Float = 1.5f,
+    amplitude: Float,
+    steps: Int = 30
+): Path {
+    val path = Path()
+    val dx = end.x - start.x
+    val dy = end.y - start.y
+    val len = kotlin.math.hypot(dx, dy)
+    if (len == 0f) return path
+
+    val ux = dx / len
+    val uy = dy / len
+    val px = -uy
+    val py = ux
+
+    for (i in 0..steps) {
+        val t = i.toFloat() / steps
+        val currentDist = t * len
+        val basePx = start.x + ux * currentDist
+        val basePy = start.y + uy * currentDist
+
+        val waveOffset = kotlin.math.sin(t * 2f * Math.PI.toFloat() * cycles) * amplitude
+        val x = basePx + px * waveOffset
+        val y = basePy + py * waveOffset
+
+        if (i == 0) {
+            path.moveTo(x, y)
+        } else {
+            path.lineTo(x, y)
+        }
+    }
+    return path
 }

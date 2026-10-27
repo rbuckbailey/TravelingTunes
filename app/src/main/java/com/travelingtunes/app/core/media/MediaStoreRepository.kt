@@ -63,7 +63,7 @@ class MediaStoreRepository(private val context: Context) {
                 val initialTrackNumber = if (trackVal > 0) (trackVal % 1000) else 0
                 val discNumberFromTrack = if (trackVal >= 1000) (trackVal / 1000) else 0
                 val discVal = if (discColumn != -1) cursor.getInt(discColumn) else 0
-                val discNumber = if (discVal > 0) discVal else discNumberFromTrack
+                val initialDiscNumber = if (discVal > 0) discVal else discNumberFromTrack
 
                 val displayName = if (displayNameColumn != -1) cursor.getString(displayNameColumn)?.trim() else null
                 val filePath = if (dataColumn != -1) cursor.getString(dataColumn)?.trim() else null
@@ -92,21 +92,21 @@ class MediaStoreRepository(private val context: Context) {
                 val trackNumber = trackAndTitle.trackNumber
                 val title = trackAndTitle.cleanTitle
 
-                val album = if (!rawAlbum.isNullOrBlank() && !rawAlbum.equals("<unknown>", ignoreCase = true) && !rawAlbum.equals("Unknown Album", ignoreCase = true) && !rawAlbum.equals("Unknown", ignoreCase = true)) {
-                    rawAlbum
-                } else {
-                    folderName
-                }
+                val parsedFolder = FolderUtils.parseFolderAndDisc(folderName)
+
+                val album = FolderUtils.resolveAlbumName(rawAlbum, folderName)
 
                 val artist = if (!rawArtist.isNullOrBlank() && !rawArtist.equals("<unknown>", ignoreCase = true) && !rawArtist.equals("Unknown Artist", ignoreCase = true) && !rawArtist.equals("Unknown", ignoreCase = true)) {
                     rawArtist
                 } else {
-                    folderName
+                    FolderUtils.getFolderName(parsedFolder.albumFolder)
                 }
 
                 val albumArtist = if (!rawAlbumArtist.isNullOrBlank() && !rawAlbumArtist.equals("<unknown>", ignoreCase = true) && !rawAlbumArtist.equals("Unknown", ignoreCase = true)) {
                     rawAlbumArtist
                 } else ""
+
+                val discNumber = if (initialDiscNumber > 0) initialDiscNumber else parsedFolder.extractedDiscNumber
 
                 val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
                 val artworkUri = ContentUris.withAppendedId("content://media/external/audio/albumart".toUri(), albumId)
@@ -133,8 +133,8 @@ class MediaStoreRepository(private val context: Context) {
         songs.sortedWith(
             compareBy(
                 String.CASE_INSENSITIVE_ORDER
-            ) { song: Song -> song.effectiveArtist }
-                .thenBy(String.CASE_INSENSITIVE_ORDER) { song -> song.album }
+            ) { song: Song -> song.effectiveAlbumArtist }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { song -> song.effectiveAlbum }
                 .thenBy { song -> if (song.discNumber > 0) song.discNumber else Int.MAX_VALUE }
                 .thenBy { song -> if (song.trackNumber > 0) song.trackNumber else Int.MAX_VALUE }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { song -> song.title }

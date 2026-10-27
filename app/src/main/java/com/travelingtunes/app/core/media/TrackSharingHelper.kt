@@ -81,10 +81,16 @@ object TrackSharingHelper {
         }
     }
 
-    fun shareAlbumFilesZip(context: Context, albumName: String, artistName: String, albumSongs: List<Song>) {
+    fun shareAlbumFilesZip(
+        context: Context,
+        albumName: String,
+        artistName: String,
+        albumSongs: List<Song>,
+        onProgress: ((current: Int, total: Int) -> Unit)? = null
+    ) {
         if (albumSongs.isEmpty()) return
         try {
-            val zipFile = createAlbumZipArchive(context, albumName, artistName, albumSongs)
+            val zipFile = createAlbumZipArchive(context, albumName, artistName, albumSongs, onProgress)
             if (zipFile == null || !zipFile.exists() || zipFile.length() == 0L) {
                 shareAlbumText(context, albumName, artistName, albumSongs)
                 return
@@ -114,18 +120,21 @@ object TrackSharingHelper {
         context: Context,
         albumName: String,
         artistName: String,
-        albumSongs: List<Song>
+        albumSongs: List<Song>,
+        onProgress: ((current: Int, total: Int) -> Unit)? = null
     ): File? {
         val sanitizedAlbum = albumName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Album" }
         val sanitizedArtist = artistName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Artist" }
         val zipDir = File(context.cacheDir, "shared_albums").apply { mkdirs() }
         val zipFile = File(zipDir, "${sanitizedArtist}_${sanitizedAlbum}.zip")
 
+        val total = albumSongs.size
         try {
             ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
                 val usedNames = mutableSetOf<String>()
 
                 for ((idx, song) in albumSongs.withIndex()) {
+                    onProgress?.invoke(idx + 1, total)
                     val audioFile = resolveAudioFile(context, song) ?: continue
                     val trackNumStr = if (song.trackNumber > 0) "%02d".format(song.trackNumber) else "%02d".format(idx + 1)
                     val ext = audioFile.extension.ifBlank { "mp3" }
@@ -165,18 +174,23 @@ object TrackSharingHelper {
     }
 
     private fun resolveAudioFile(context: Context, song: Song): File? {
-        val uri = song.contentUri
-        if (uri.scheme == "file" && uri.path != null) {
-            val f = File(uri.path!!)
-            if (f.exists() && f.length() > 0) return f
+        val shareDir = File(context.cacheDir, "shared_tracks").apply { mkdirs() }
+        val ext = song.fileName.substringAfterLast('.', "").ifBlank {
+            song.contentUri.path?.substringAfterLast('.', "")?.ifBlank { "mp3" } ?: "mp3"
         }
 
-        val shareDir = File(context.cacheDir, "shared_tracks").apply { mkdirs() }
-        val ext = song.fileName.substringAfterLast('.', "mp3")
-        val tempFile = File(shareDir, "song_${song.id}.$ext")
+        val originalName = song.fileName.ifBlank {
+            if (song.artist.isNotBlank() && song.title.isNotBlank()) {
+                "${song.artist} - ${song.title}.$ext"
+            } else {
+                song.title.ifBlank { "Track_${song.id}" } + ".$ext"
+            }
+        }
+        val safeName = originalName.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+        val tempFile = File(shareDir, safeName)
 
         try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
+            context.contentResolver.openInputStream(song.contentUri)?.use { input ->
                 FileOutputStream(tempFile).use { output ->
                     input.copyTo(output)
                 }
@@ -185,6 +199,20 @@ object TrackSharingHelper {
                 return tempFile
             }
         } catch (_: Exception) {}
+
+        if (song.contentUri.scheme == "file" && song.contentUri.path != null) {
+            val f = File(song.contentUri.path!!)
+            if (f.exists() && f.length() > 0) {
+                try {
+                    f.inputStream().use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    if (tempFile.exists() && tempFile.length() > 0) return tempFile
+                } catch (_: Exception) {}
+            }
+        }
 
         return null
     }
