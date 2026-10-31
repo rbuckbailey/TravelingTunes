@@ -81,8 +81,8 @@ enum class GestureAction(val displayName: String) {
 
         /**
          * Returns GestureActions organized logically into categories for selection popups and dropdowns.
-         * CRUCIAL: GestureAction.OTHER_OPTION ("Other Option") is ALWAYS placed at the very end of the
-         * list as a top-level item.
+         * CRUCIAL: GestureAction.OTHER_OPTION ("Other Option") is ALWAYS placed at the top level,
+         * with UNASSIGNED ("Unassigned") placed at the bottom of the menu below "Other Option" when included.
          */
         fun getGroupedCategories(
             excludeRadialMenu: Boolean = false,
@@ -117,10 +117,6 @@ enum class GestureAction(val displayName: String) {
             val volumeAndModesList = mutableListOf<GestureAction>()
             val appAndDisplayList = mutableListOf<GestureAction>()
 
-            if (!excludeUnassigned) {
-                appAndDisplayList.add(UNASSIGNED)
-            }
-
             for (action in entries) {
                 if (action == OTHER_OPTION) continue
                 if (action == UNASSIGNED) continue
@@ -140,8 +136,11 @@ enum class GestureAction(val displayName: String) {
                 }
             }
 
-            // CRUCIAL: Custom Action OTHER_OPTION ("Other Option") is always at the top level at the end.
-            val custom = listOf(OTHER_OPTION)
+            // CRUCIAL: Custom Action OTHER_OPTION ("Other Option") and UNASSIGNED ("Unassigned") are at top level.
+            val custom = mutableListOf(OTHER_OPTION)
+            if (!excludeUnassigned) {
+                custom.add(UNASSIGNED)
+            }
 
             return listOf(
                 ActionCategoryGroup(ActionCategory.PLAYBACK, playbackList),

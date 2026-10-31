@@ -2016,8 +2016,9 @@ private fun AddKeyboardControlDialog(
  * It is strictly constrained to at most 70% of the screen height, ensuring it NEVER expands
  * off the bottom edge even when all sections are fully opened.
  *
- * GestureAction.OTHER_OPTION ("Other Option") is ALWAYS placed at the top level at the end
- * of the dialog, fully visible without expanding any category.
+ * GestureAction.OTHER_OPTION ("Other Option") is ALWAYS placed at the top level near the end
+ * of the dialog, and GestureAction.UNASSIGNED ("Unassigned") is placed below it at the bottom,
+ * fully visible without expanding any category.
  * =========================================================================================
  */
 @Composable

@@ -1314,12 +1314,19 @@ class GestureAndSettingsTest {
 
         val customGroup = groups.last()
         assertEquals(com.travelingtunes.app.core.model.ActionCategory.CUSTOM, customGroup.category)
-        assertEquals(1, customGroup.actions.size)
+        assertEquals(2, customGroup.actions.size)
         assertEquals(GestureAction.OTHER_OPTION, customGroup.actions.first())
+        assertEquals(GestureAction.UNASSIGNED, customGroup.actions.last())
 
         val allGroupedActions = groups.flatMap { it.actions }
         assertTrue("Other Option must be included in grouped categories", allGroupedActions.contains(GestureAction.OTHER_OPTION))
-        assertEquals(GestureAction.OTHER_OPTION, allGroupedActions.last())
+        assertTrue("Unassigned must be included in grouped categories", allGroupedActions.contains(GestureAction.UNASSIGNED))
+        assertEquals(GestureAction.UNASSIGNED, allGroupedActions.last())
+
+        val groupsExcluded = GestureAction.getGroupedCategories(excludeRadialMenu = false, excludeUnassigned = true)
+        val customGroupExcluded = groupsExcluded.last()
+        assertEquals(1, customGroupExcluded.actions.size)
+        assertEquals(GestureAction.OTHER_OPTION, customGroupExcluded.actions.first())
     }
 
     @Test
