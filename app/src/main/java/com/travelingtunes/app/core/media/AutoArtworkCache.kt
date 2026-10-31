@@ -89,13 +89,10 @@ object AutoArtworkCache {
         song: Song,
         panelType: AutoPanelType,
         paddingModeStr: String = "FILL",
-        safeZoneRatio: Float = 0.60f
+        safeZoneRatio: Float = 0.60f,
+        alignment: ArtAlignmentPosition = MusicPlaybackService.activeAutoAlignment
     ): Uri? {
-        val ratio = when (panelType) {
-            AutoPanelType.FULL_LANDSCAPE -> 1.0f
-            AutoPanelType.SMALL_PORTRAIT_MAPS -> safeZoneRatio.coerceIn(0.55f, 0.65f)
-            AutoPanelType.SMALL_PORTRAIT -> safeZoneRatio.coerceIn(0.65f, 0.80f)
-        }
+        val ratio = safeZoneRatio
         val ratioPercent = (ratio * 100).toInt()
         val mode = when (paddingModeStr.uppercase()) {
             "STRETCH" -> ArtCropFillMode.STRETCH
@@ -104,10 +101,12 @@ object AutoArtworkCache {
             else -> ArtCropFillMode.FILL
         }
 
-        val cacheKey = "song_${CACHE_VERSION}_${song.id}_${ratioPercent}_${mode.name}_${panelType.name}"
+        val discSanitized = "${song.artist}_${song.album}_d${song.discNumber}".lowercase().replace("[^a-z0-9]".toRegex(), "_")
+        val cacheKey = "disc_${CACHE_VERSION}_${discSanitized}_${ratioPercent}_${mode.name}_${panelType.name}_${alignment.name}"
         val cacheDir = File(context.cacheDir, "auto_art").apply { mkdirs() }
         purgeOutdatedCacheFiles(cacheDir)
-        val cacheFile = File(cacheDir, "$cacheKey.jpg")
+        enforceCacheQuota(context)
+        val cacheFile = File(cacheDir, "$cacheKey.webp")
 
         if (cacheFile.exists() && cacheFile.length() > 0L) {
             val uri = getFileProviderUri(context, cacheFile)
@@ -123,11 +122,18 @@ object AutoArtworkCache {
             panelType = panelType,
             mode = mode,
             canvasDim = 800,
-            safeZoneRatio = safeZoneRatio
+            safeZoneRatio = safeZoneRatio,
+            alignment = alignment
         )
 
         val bos = ByteArrayOutputStream()
-        processedBitmap.compress(Bitmap.CompressFormat.JPEG, 85, bos)
+        val compressFormat = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            Bitmap.CompressFormat.WEBP_LOSSY
+        } else {
+            @Suppress("DEPRECATION")
+            Bitmap.CompressFormat.WEBP
+        }
+        processedBitmap.compress(compressFormat, 82, bos)
         val resultBytes = bos.toByteArray()
 
         try {
@@ -204,6 +210,31 @@ object AutoArtworkCache {
             cacheDir.listFiles()?.forEach { file ->
                 if (file.isFile && !file.name.contains("_${CACHE_VERSION}_")) {
                     file.delete()
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun enforceCacheQuota(
+        context: Context,
+        autoPurgeEnabled: Boolean = MusicPlaybackService.currentAutoDisplaySettings.autoPurgeArtworkCache,
+        quotaMb: Int = MusicPlaybackService.currentAutoDisplaySettings.artCacheQuotaMb
+    ) {
+        if (!autoPurgeEnabled) return
+        try {
+            val cacheDir = File(context.cacheDir, "auto_art")
+            if (!cacheDir.exists()) return
+            val maxBytes = quotaMb * 1024 * 1024L
+            val files = cacheDir.listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() } ?: return
+            var currentTotal = files.sumOf { it.length() }
+
+            if (currentTotal > maxBytes) {
+                for (file in files) {
+                    if (currentTotal <= maxBytes) break
+                    val len = file.length()
+                    if (file.delete()) {
+                        currentTotal -= len
+                    }
                 }
             }
         } catch (_: Exception) {}

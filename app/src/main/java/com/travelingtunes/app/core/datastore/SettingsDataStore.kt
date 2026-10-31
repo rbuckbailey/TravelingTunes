@@ -39,6 +39,7 @@ import com.travelingtunes.app.core.model.ShuffleMode
 import com.travelingtunes.app.core.model.TextAlignmentOption
 import com.travelingtunes.app.core.model.ThemeSettings
 import com.travelingtunes.app.core.model.TitleRowType
+import com.travelingtunes.app.core.model.TitleVerticalAlignment
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -109,6 +110,7 @@ class SettingsDataStore(private val context: Context) {
         val KEY_TITLE_STROKE_COLOR = intPreferencesKey("titleStrokeColor")
         val KEY_TITLE_STROKE_PLACEMENT = stringPreferencesKey("titleStrokePlacement")
         val KEY_TITLE_STROKE_CORNER = stringPreferencesKey("titleStrokeCorner")
+        val KEY_TITLE_VERTICAL_ALIGNMENT = stringPreferencesKey("titleVerticalAlignment")
         val KEY_TITLE_ADVANCED_EXPANDED = booleanPreferencesKey("titleAdvancedExpanded")
         val KEY_SHOW_ALBUM_ART = booleanPreferencesKey("showAlbumArt")
         val KEY_ALBUM_ART_COLORS = booleanPreferencesKey("albumArtColors")
@@ -165,14 +167,20 @@ class SettingsDataStore(private val context: Context) {
         val KEY_LONG_PRESS_THRESHOLD_MS = longPreferencesKey("longPressThresholdMs")
         val KEY_DOUBLE_TAP_TIMEOUT_MS = longPreferencesKey("doubleTapTimeoutMs")
         val KEY_BOTTOM_BUTTON_SPACE_DP = floatPreferencesKey("bottomButtonSpaceDp")
+        val KEY_EDGE_BUTTON_RADIAL_MENU = booleanPreferencesKey("edgeButtonRadialMenu")
+        val KEY_LONG_PRESS_RADIAL_MENUS = booleanPreferencesKey("longPressRadialMenus")
         val KEY_TITLE_ORDER = stringPreferencesKey("titleOrder")
 
         // Android Auto Preferences
         val KEY_AUTO_CATEGORY_ORDER = stringPreferencesKey("autoCategoryOrder")
         val KEY_AUTO_SHOW_ALBUM_ART = booleanPreferencesKey("autoShowAlbumArt")
         val KEY_AUTO_SAFE_ZONE_RATIO = floatPreferencesKey("autoSafeZoneRatio")
+        val KEY_AUTO_MAPS_SAFE_ZONE_RATIO = floatPreferencesKey("autoMapsSafeZoneRatio")
         val KEY_AUTO_ART_PADDING_MODE = stringPreferencesKey("autoArtPaddingMode")
         val KEY_AUTO_ADAPTIVE_SCALING = booleanPreferencesKey("autoAdaptiveScaling")
+        val KEY_ART_CACHE_MODE = stringPreferencesKey("artCacheMode")
+        val KEY_AUTO_PURGE_ARTWORK_CACHE = booleanPreferencesKey("autoPurgeArtworkCache")
+        val KEY_ART_CACHE_QUOTA_MB = intPreferencesKey("artCacheQuotaMb")
         val KEY_AUTO_ALBUM_STYLE_GRID = booleanPreferencesKey("autoAlbumStyleGrid")
         val KEY_AUTO_ARTIST_STYLE_GRID = booleanPreferencesKey("autoArtistStyleGrid")
         val KEY_AUTO_AUTOPLAY_ON_CONNECT = booleanPreferencesKey("autoAutoplayOnConnect")
@@ -420,6 +428,9 @@ class SettingsDataStore(private val context: Context) {
             titleStrokeColor = getInt(KEY_TITLE_STROKE_COLOR, "titleStrokeColor", 0),
             titleStrokePlacement = getString(KEY_TITLE_STROKE_PLACEMENT, "titleStrokePlacement", "OUTER"),
             titleStrokeCorner = getString(KEY_TITLE_STROKE_CORNER, "titleStrokeCorner", "ROUNDED"),
+            titleVerticalAlignment = TitleVerticalAlignment.entries.find {
+                it.name.equals(getString(KEY_TITLE_VERTICAL_ALIGNMENT, "titleVerticalAlignment", "TITLE"), ignoreCase = true)
+            } ?: TitleVerticalAlignment.TITLE,
             titleAdvancedExpanded = getBool(KEY_TITLE_ADVANCED_EXPANDED, "titleAdvancedExpanded", false),
             showAlbumArt = getBool(KEY_SHOW_ALBUM_ART, "DISPLAY_showAlbumArt", true),
             albumArtColors = getBool(KEY_ALBUM_ART_COLORS, "DISPLAY_albumArtColors", true),
@@ -487,6 +498,8 @@ class SettingsDataStore(private val context: Context) {
             longPressThresholdMs = getLong(KEY_LONG_PRESS_THRESHOLD_MS, "longPressThresholdMs", 280L),
             doubleTapTimeoutMs = getLong(KEY_DOUBLE_TAP_TIMEOUT_MS, "doubleTapTimeoutMs", 220L),
             bottomButtonSpaceDp = getFloat(KEY_BOTTOM_BUTTON_SPACE_DP, "bottomButtonSpaceDp", 36.0f),
+            edgeButtonRadialMenu = getBool(KEY_EDGE_BUTTON_RADIAL_MENU, "DISPLAY_edgeButtonRadialMenu", false),
+            longPressRadialMenus = getBool(KEY_LONG_PRESS_RADIAL_MENUS, "DISPLAY_longPressRadialMenus", true),
             titleOrder = titleOrder,
             autoCategoryOrder = autoCategoryOrder,
             autoShowAlbumArt = getBool(KEY_AUTO_SHOW_ALBUM_ART, "AUTO_autoShowAlbumArt", true),
@@ -508,8 +521,14 @@ class SettingsDataStore(private val context: Context) {
             miniPlayerActionButtonOrder = miniPlayerActionButtonOrder,
             autoActionButtonOrder = autoActionButtonOrder,
             autoSafeZoneRatio = getFloat(KEY_AUTO_SAFE_ZONE_RATIO, "AUTO_autoSafeZoneRatio", 0.80f),
+            autoMapsSafeZoneRatio = getFloat(KEY_AUTO_MAPS_SAFE_ZONE_RATIO, "AUTO_autoMapsSafeZoneRatio", 0.60f),
             autoArtPaddingMode = getString(KEY_AUTO_ART_PADDING_MODE, "AUTO_autoArtPaddingMode", "FILL"),
-            autoAdaptiveScaling = getBool(KEY_AUTO_ADAPTIVE_SCALING, "AUTO_autoAdaptiveScaling", true)
+            autoAdaptiveScaling = getBool(KEY_AUTO_ADAPTIVE_SCALING, "AUTO_autoAdaptiveScaling", true),
+            artCacheMode = try {
+                com.travelingtunes.app.core.model.ArtCacheMode.valueOf(getString(KEY_ART_CACHE_MODE, "ART_artCacheMode", "BALANCED"))
+            } catch (_: Exception) { com.travelingtunes.app.core.model.ArtCacheMode.BALANCED },
+            autoPurgeArtworkCache = getBool(KEY_AUTO_PURGE_ARTWORK_CACHE, "ART_autoPurgeArtworkCache", true),
+            artCacheQuotaMb = getInt(KEY_ART_CACHE_QUOTA_MB, "ART_artCacheQuotaMb", 50)
         )
     }
 
@@ -1060,6 +1079,42 @@ class SettingsDataStore(private val context: Context) {
     ) {
         context.dataStore.edit { prefs ->
             val activeId = prefs[KEY_ACTIVE_PROFILE_ID] ?: Profile.DEFAULT_ID
+            val profiles = Profile.listFromJson(prefs[KEY_PROFILES_JSON]).map { profile ->
+                if (profile.id == activeId) {
+                    val updatedMap = profile.overrides.toMutableMap()
+                    updatedMap[trigger.key] = action.name
+                    updatedMap["${trigger.key}Continuous"] = isContinuous.toString()
+                    if (otherOptionKey != null) {
+                        updatedMap["${trigger.key}_other_target"] = otherOptionKey
+                    } else {
+                        updatedMap.remove("${trigger.key}_other_target")
+                    }
+
+                    updatedMap["${trigger.key}_art"] = artAction.name
+                    if (artOtherOptionKey != null) {
+                        updatedMap["${trigger.key}_art_other_target"] = artOtherOptionKey
+                    } else {
+                        updatedMap.remove("${trigger.key}_art_other_target")
+                    }
+
+                    updatedMap["${trigger.key}_title"] = titleAction.name
+                    if (titleOtherOptionKey != null) {
+                        updatedMap["${trigger.key}_title_other_target"] = titleOtherOptionKey
+                    } else {
+                        updatedMap.remove("${trigger.key}_title_other_target")
+                    }
+
+                    if (profileSwitchTargets != null) {
+                        updatedMap["profileSwitchTargets_${trigger.key}"] = profileSwitchTargets.joinToString(",")
+                    }
+                    if (profileParentId != null) {
+                        updatedMap["profileParent_${trigger.key}"] = profileParentId
+                    }
+                    profile.copy(overrides = updatedMap)
+                } else profile
+            }
+            prefs[KEY_PROFILES_JSON] = Profile.listToJson(profiles)
+
             if (activeId == Profile.DEFAULT_ID) {
                 prefs[stringPreferencesKey(trigger.key)] = action.name
                 prefs[booleanPreferencesKey("${trigger.key}Continuous")] = isContinuous
@@ -1089,43 +1144,6 @@ class SettingsDataStore(private val context: Context) {
                 if (profileParentId != null) {
                     prefs[stringPreferencesKey("profileParent_${trigger.key}")] = profileParentId
                 }
-            } else {
-                val profiles = Profile.listFromJson(prefs[KEY_PROFILES_JSON]).map { profile ->
-                    if (profile.id == activeId) {
-                        val updatedMap = profile.overrides.toMutableMap()
-                        updatedMap[trigger.key] = action.name
-                        updatedMap["${trigger.key}Continuous"] = isContinuous.toString()
-                        if (otherOptionKey != null) {
-                            updatedMap["${trigger.key}_other_target"] = otherOptionKey
-                        } else {
-                            updatedMap.remove("${trigger.key}_other_target")
-                        }
-
-                        updatedMap["${trigger.key}_art"] = artAction.name
-                        if (artOtherOptionKey != null) {
-                            updatedMap["${trigger.key}_art_other_target"] = artOtherOptionKey
-                        } else {
-                            updatedMap.remove("${trigger.key}_art_other_target")
-                        }
-
-                        updatedMap["${trigger.key}_title"] = titleAction.name
-                        if (titleOtherOptionKey != null) {
-                            updatedMap["${trigger.key}_title_other_target"] = titleOtherOptionKey
-                        } else {
-                            updatedMap.remove("${trigger.key}_title_other_target")
-                        }
-
-                        if (profileSwitchTargets != null) {
-                            updatedMap["profileSwitchTargets_${trigger.key}"] = profileSwitchTargets.joinToString(",")
-                        }
-                        if (profileParentId != null) {
-                            updatedMap["profileParent_${trigger.key}"] = profileParentId
-                        }
-                        profile.copy(overrides = updatedMap)
-                    } else profile
-
-                }
-                prefs[KEY_PROFILES_JSON] = Profile.listToJson(profiles)
             }
         }
     }
@@ -1335,10 +1353,13 @@ class SettingsDataStore(private val context: Context) {
                     "DISPLAY_blurArtEnabled" -> prefs[KEY_BLUR_ART_ENABLED] = !(prefs[KEY_BLUR_ART_ENABLED] ?: false)
                     "DISPLAY_adaptiveDockedArt" -> prefs[KEY_ADAPTIVE_DOCKED_ART] = !(prefs[KEY_ADAPTIVE_DOCKED_ART] ?: false)
                     "DISPLAY_separateTouchZones" -> prefs[KEY_SEPARATE_TOUCH_ZONES] = !(prefs[KEY_SEPARATE_TOUCH_ZONES] ?: false)
+                    "DISPLAY_edgeButtonRadialMenu" -> prefs[KEY_EDGE_BUTTON_RADIAL_MENU] = !(prefs[KEY_EDGE_BUTTON_RADIAL_MENU] ?: false)
+                    "DISPLAY_longPressRadialMenus" -> prefs[KEY_LONG_PRESS_RADIAL_MENUS] = !(prefs[KEY_LONG_PRESS_RADIAL_MENUS] ?: true)
                     "DISPLAY_titleShrinkInPortrait" -> prefs[KEY_TITLE_SHRINK_PORTRAIT] = !(prefs[KEY_TITLE_SHRINK_PORTRAIT] ?: true)
                     "DISPLAY_titleShrinkLong" -> prefs[KEY_TITLE_SHRINK_LONG] = !(prefs[KEY_TITLE_SHRINK_LONG] ?: true)
                     "DISPLAY_titleScrollLong" -> prefs[KEY_TITLE_SCROLL_LONG] = !(prefs[KEY_TITLE_SCROLL_LONG] ?: false)
                     "DISPLAY_titleDropShadow" -> prefs[KEY_TITLE_DROP_SHADOW] = !(prefs[KEY_TITLE_DROP_SHADOW] ?: false)
+                    "DISPLAY_titleVerticalAlignment" -> prefs[KEY_TITLE_VERTICAL_ALIGNMENT] = if ((prefs[KEY_TITLE_VERTICAL_ALIGNMENT] ?: "TITLE") == "EDGES") "TITLE" else "EDGES"
                     "DISPLAY_hudDropShadow" -> prefs[KEY_HUD_DROP_SHADOW] = !(prefs[KEY_HUD_DROP_SHADOW] ?: false)
                     "DISPLAY_titleSolidShadow" -> prefs[KEY_TITLE_SOLID_SHADOW] = !(prefs[KEY_TITLE_SOLID_SHADOW] ?: false)
                     "DISPLAY_titleStrokeText" -> prefs[KEY_TITLE_STROKE_TEXT] = !(prefs[KEY_TITLE_STROKE_TEXT] ?: false)
@@ -1593,230 +1614,196 @@ class SettingsDataStore(private val context: Context) {
     suspend fun updateDisplaySettings(update: DisplaySettings) {
         context.dataStore.edit { prefs ->
             val activeId = prefs[KEY_ACTIVE_PROFILE_ID] ?: Profile.DEFAULT_ID
-            if (activeId != Profile.DEFAULT_ID) {
-                val profiles = Profile.listFromJson(prefs[KEY_PROFILES_JSON]).map { profile ->
-                    if (profile.id == activeId) {
+            val profiles = Profile.listFromJson(prefs[KEY_PROFILES_JSON]).map { profile ->
+                if (profile.id == activeId) {
                         val updatedMap = profile.overrides.toMutableMap()
                         updatedMap["DISPLAY_showAlbumArt"] = update.showAlbumArt.toString()
-                        updatedMap["showAlbumArt"] = update.showAlbumArt.toString()
                         updatedMap["DISPLAY_albumArtColors"] = update.albumArtColors.toString()
-                        updatedMap["albumArtColors"] = update.albumArtColors.toString()
                         updatedMap["DISPLAY_echoArtEnabled"] = update.echoArtEnabled.toString()
-                        updatedMap["echoArtEnabled"] = update.echoArtEnabled.toString()
                         updatedMap["DISPLAY_stretchArt"] = update.stretchArt.toString()
-                        updatedMap["stretchArt"] = update.stretchArt.toString()
                         updatedMap["DISPLAY_blurArtEnabled"] = update.blurArtEnabled.toString()
-                        updatedMap["blurArtEnabled"] = update.blurArtEnabled.toString()
                         updatedMap["DISPLAY_blurArtRadius"] = update.blurArtRadius.toString()
-                        updatedMap["blurArtRadius"] = update.blurArtRadius.toString()
                         updatedMap["DISPLAY_echoArtCount"] = update.echoArtCount.toString()
-                        updatedMap["echoArtCount"] = update.echoArtCount.toString()
                         updatedMap["DISPLAY_echoFadeSpread"] = update.echoFadeSpread.toString()
-                        updatedMap["echoFadeSpread"] = update.echoFadeSpread.toString()
                         updatedMap["DISPLAY_echoBaseAlpha"] = update.echoBaseAlpha.toString()
-                        updatedMap["echoBaseAlpha"] = update.echoBaseAlpha.toString()
                         updatedMap["DISPLAY_stretchBlendPoint"] = update.stretchBlendPoint.toString()
-                        updatedMap["stretchBlendPoint"] = update.stretchBlendPoint.toString()
                         updatedMap["DISPLAY_stretchBlendDistance"] = update.stretchBlendDistance.toString()
-                        updatedMap["stretchBlendDistance"] = update.stretchBlendDistance.toString()
-                        updatedMap["DISPLAY_stretchBlendSpan"] = update.stretchBlendPoint.toString()
-                        updatedMap["stretchBlendSpan"] = update.stretchBlendPoint.toString()
                         updatedMap["DISPLAY_stretchSampleWidth"] = update.stretchSampleWidth.toString()
-                        updatedMap["stretchSampleWidth"] = update.stretchSampleWidth.toString()
                         updatedMap["DISPLAY_stretchFadeEdge"] = update.stretchFadeEdge.toString()
-                        updatedMap["stretchFadeEdge"] = update.stretchFadeEdge.toString()
                         updatedMap["DISPLAY_blendPretreatment"] = update.blendPretreatment.toString()
-                        updatedMap["blendPretreatment"] = update.blendPretreatment.toString()
                         updatedMap["DISPLAY_artDisplayLayout"] = update.artDisplayLayout.name
-                        updatedMap["artDisplayLayout"] = update.artDisplayLayout.name
                         updatedMap["DISPLAY_adaptiveDockedArt"] = update.adaptiveDockedArt.toString()
-                        updatedMap["adaptiveDockedArt"] = update.adaptiveDockedArt.toString()
                         updatedMap["DISPLAY_separateTouchZones"] = update.separateTouchZones.toString()
-                        updatedMap["separateTouchZones"] = update.separateTouchZones.toString()
-                        updatedMap["albumArtScale"] = update.albumArtScale.name
-                        updatedMap["artAlignmentPortrait"] = update.artAlignmentPortrait.name
-                        updatedMap["artAlignmentLandscape"] = update.artAlignmentLandscape.name
-                        updatedMap["albumArtFade"] = update.albumArtFade.toString()
-                        updatedMap["albumArtSaturation"] = update.albumArtSaturation.toString()
-                        updatedMap["matchArtColorPriority"] = update.matchArtColorPriority.name
-                        updatedMap["hudType"] = update.hudType.name
-                        updatedMap["scrubHudType"] = update.scrubHudType.name
                         updatedMap["DISPLAY_hudLineThickness"] = update.hudLineThickness.toString()
-                        updatedMap["hudLineThickness"] = update.hudLineThickness.toString()
                         updatedMap["DISPLAY_volumeAlwaysOn"] = update.volumeAlwaysOn.toString()
-                        updatedMap["volumeAlwaysOn"] = update.volumeAlwaysOn.toString()
                         updatedMap["DISPLAY_showStatusBar"] = update.showStatusBar.toString()
-                        updatedMap["showStatusBar"] = update.showStatusBar.toString()
                         updatedMap["DISPLAY_showActions"] = update.showActions.toString()
-                        updatedMap["showActions"] = update.showActions.toString()
                         updatedMap["DISPLAY_keepScreenOn"] = update.keepScreenOn.toString()
-                        updatedMap["keepScreenOn"] = update.keepScreenOn.toString()
                         updatedMap["DISPLAY_immersiveMode"] = update.immersiveMode.toString()
-                        updatedMap["immersiveMode"] = update.immersiveMode.toString()
                         updatedMap["DISPLAY_artistFontSize"] = update.artistFontSize.toString()
-                        updatedMap["artistFontSize"] = update.artistFontSize.toString()
                         updatedMap["DISPLAY_songFontSize"] = update.songFontSize.toString()
-                        updatedMap["songFontSize"] = update.songFontSize.toString()
                         updatedMap["DISPLAY_albumFontSize"] = update.albumFontSize.toString()
-                        updatedMap["albumFontSize"] = update.albumFontSize.toString()
                         updatedMap["DISPLAY_artistFontKey"] = update.artistFontKey
-                        updatedMap["artistFontKey"] = update.artistFontKey
                         updatedMap["DISPLAY_songFontKey"] = update.songFontKey
-                        updatedMap["songFontKey"] = update.songFontKey
                         updatedMap["DISPLAY_albumFontKey"] = update.albumFontKey
-                        updatedMap["albumFontKey"] = update.albumFontKey
                         updatedMap["DISPLAY_artistBold"] = update.artistBold.toString()
-                        updatedMap["artistBold"] = update.artistBold.toString()
                         updatedMap["DISPLAY_artistItalic"] = update.artistItalic.toString()
-                        updatedMap["artistItalic"] = update.artistItalic.toString()
                         updatedMap["DISPLAY_artistUnderline"] = update.artistUnderline.toString()
-                        updatedMap["artistUnderline"] = update.artistUnderline.toString()
                         updatedMap["DISPLAY_songBold"] = update.songBold.toString()
-                        updatedMap["songBold"] = update.songBold.toString()
                         updatedMap["DISPLAY_songItalic"] = update.songItalic.toString()
-                        updatedMap["songItalic"] = update.songItalic.toString()
                         updatedMap["DISPLAY_songUnderline"] = update.songUnderline.toString()
-                        updatedMap["songUnderline"] = update.songUnderline.toString()
                         updatedMap["DISPLAY_albumBold"] = update.albumBold.toString()
-                        updatedMap["albumBold"] = update.albumBold.toString()
                         updatedMap["DISPLAY_albumItalic"] = update.albumItalic.toString()
-                        updatedMap["albumItalic"] = update.albumItalic.toString()
                         updatedMap["DISPLAY_albumUnderline"] = update.albumUnderline.toString()
-                        updatedMap["albumUnderline"] = update.albumUnderline.toString()
-                        updatedMap["ALIGN_ARTIST"] = update.artistAlignment.name
-                        updatedMap["artistAlignment"] = update.artistAlignment.name
-                        updatedMap["ALIGN_SONG"] = update.songAlignment.name
-                        updatedMap["songAlignment"] = update.songAlignment.name
-                        updatedMap["ALIGN_ALBUM"] = update.albumAlignment.name
-                        updatedMap["albumAlignment"] = update.albumAlignment.name
                         updatedMap["DISPLAY_titleShrinkInPortrait"] = update.titleShrinkInPortrait.toString()
-                        updatedMap["titleShrinkInPortrait"] = update.titleShrinkInPortrait.toString()
                         updatedMap["DISPLAY_titleShrinkLong"] = update.titleShrinkLong.toString()
-                        updatedMap["titleShrinkLong"] = update.titleShrinkLong.toString()
                         updatedMap["DISPLAY_titleScrollLong"] = update.titleScrollLong.toString()
-                        updatedMap["titleScrollLong"] = update.titleScrollLong.toString()
-                        updatedMap["titleOrder"] = update.titleOrder.joinToString(",") { it.name }
-                        updatedMap["numEdgeRegions"] = update.numEdgeRegions.toString()
-                        updatedMap["numArtEdgeRegions"] = update.numArtEdgeRegions.toString()
-                        updatedMap["multiTouchWindowMs"] = update.multiTouchWindowMs.toString()
-                        updatedMap["touchSlopDp"] = update.touchSlopDp.toString()
-                        updatedMap["longPressThresholdMs"] = update.longPressThresholdMs.toString()
-                        updatedMap["doubleTapTimeoutMs"] = update.doubleTapTimeoutMs.toString()
-                        updatedMap["bottomButtonSpaceDp"] = update.bottomButtonSpaceDp.toString()
+                        updatedMap["DISPLAY_titleVerticalAlignment"] = update.titleVerticalAlignment.name
+                        updatedMap["DISPLAY_edgeButtonRadialMenu"] = update.edgeButtonRadialMenu.toString()
+                        updatedMap["DISPLAY_longPressRadialMenus"] = update.longPressRadialMenus.toString()
                         updatedMap["AUTO_speedVolume"] = update.autoSpeedVolumeEnabled.toString()
-                        updatedMap["autoSpeedVolumeEnabled"] = update.autoSpeedVolumeEnabled.toString()
                         updatedMap["AUTO_ambientNoise"] = update.autoAmbientNoiseEnabled.toString()
-                        updatedMap["autoAmbientNoiseEnabled"] = update.autoAmbientNoiseEnabled.toString()
                         updatedMap["AUTO_drivingMode"] = update.drivingModeEnabled.toString()
-                        updatedMap["drivingModeEnabled"] = update.drivingModeEnabled.toString()
                         updatedMap["LIBRARY_pickerAlphabetBarOnLeft"] = update.pickerAlphabetBarOnLeft.toString()
-                        updatedMap["pickerAlphabetBarOnLeft"] = update.pickerAlphabetBarOnLeft.toString()
+                        updatedMap["AUTO_autoSafeZoneRatio"] = update.autoSafeZoneRatio.toString()
+                        updatedMap["AUTO_autoMapsSafeZoneRatio"] = update.autoMapsSafeZoneRatio.toString()
+                        updatedMap["AUTO_autoAdaptiveScaling"] = update.autoAdaptiveScaling.toString()
+                        updatedMap["AUTO_autoArtPaddingMode"] = update.autoArtPaddingMode
+                        updatedMap["ART_artCacheMode"] = update.artCacheMode.name
+                        updatedMap["ART_autoPurgeArtworkCache"] = update.autoPurgeArtworkCache.toString()
+                        updatedMap["ART_artCacheQuotaMb"] = update.artCacheQuotaMb.toString()
+
+                        val legacyDuplicates = listOf(
+                            "showAlbumArt", "albumArtColors", "echoArtEnabled", "stretchArt", "blurArtEnabled",
+                            "blurArtRadius", "echoArtCount", "echoFadeSpread", "echoBaseAlpha", "stretchBlendPoint",
+                            "stretchBlendDistance", "stretchSampleWidth", "stretchFadeEdge", "blendPretreatment",
+                            "artDisplayLayout", "adaptiveDockedArt", "separateTouchZones", "hudLineThickness",
+                            "volumeAlwaysOn", "showStatusBar", "showActions", "keepScreenOn", "immersiveMode",
+                            "artistFontSize", "songFontSize", "albumFontSize", "artistFontKey", "songFontKey",
+                            "albumFontKey", "artistBold", "artistItalic", "artistUnderline", "songBold",
+                            "songItalic", "songUnderline", "albumBold", "albumItalic", "albumUnderline",
+                            "titleShrinkInPortrait", "titleShrinkLong", "titleScrollLong", "autoSpeedVolumeEnabled",
+                            "autoAmbientNoiseEnabled", "drivingModeEnabled", "pickerAlphabetBarOnLeft",
+                            "autoSafeZoneRatio", "autoAdaptiveScaling", "autoArtPaddingMode"
+                        )
+                        for (legKey in legacyDuplicates) {
+                            updatedMap.remove(legKey)
+                        }
                         profile.copy(overrides = updatedMap)
                     } else profile
                 }
                 prefs[KEY_PROFILES_JSON] = Profile.listToJson(profiles)
+
+            if (activeId == Profile.DEFAULT_ID) {
+                prefs[KEY_ARTIST_FONT_SIZE] = update.artistFontSize
+                prefs[KEY_SONG_FONT_SIZE] = update.songFontSize
+                prefs[KEY_ALBUM_FONT_SIZE] = update.albumFontSize
+                prefs[KEY_ARTIST_ALIGNMENT] = update.artistAlignment.name
+                prefs[KEY_SONG_ALIGNMENT] = update.songAlignment.name
+                prefs[KEY_ALBUM_ALIGNMENT] = update.albumAlignment.name
+                prefs[KEY_MINIMUM_FONT_SIZE] = update.minimumFontSize
+                prefs[KEY_TITLE_SHRINK_PORTRAIT] = update.titleShrinkInPortrait
+                prefs[KEY_TITLE_SHRINK_LONG] = update.titleShrinkLong
+                prefs[KEY_TITLE_SCROLL_LONG] = update.titleScrollLong
+                prefs[KEY_TITLE_DROP_SHADOW] = update.titleDropShadow
+                prefs[KEY_TITLE_SHADOW_BLUR] = update.titleShadowBlur.coerceIn(0.0f, 20.0f)
+                prefs[KEY_TITLE_SHADOW_ALPHA] = update.titleShadowAlpha.coerceIn(0.0f, 1.0f)
+                prefs[KEY_TITLE_SHADOW_COLOR] = update.titleShadowColor
+                prefs[KEY_TITLE_SOLID_SHADOW] = update.titleSolidShadow
+                prefs[KEY_TITLE_SOLID_SHADOW_BLUR] = update.titleSolidShadowBlur.coerceIn(0.0f, 30.0f)
+                prefs[KEY_TITLE_SOLID_SHADOW_ALPHA] = update.titleSolidShadowAlpha.coerceIn(0.0f, 1.0f)
+                prefs[KEY_TITLE_SOLID_SHADOW_COLOR] = update.titleSolidShadowColor
+                prefs[KEY_TITLE_SOLID_SHADOW_SIZE] = update.titleSolidShadowSize.coerceIn(2.0f, 30.0f)
+                prefs[KEY_TITLE_STROKE_TEXT] = update.titleStrokeText
+                prefs[KEY_TITLE_STROKE_THICKNESS] = update.titleStrokeThickness.coerceIn(1.0f, 10.0f)
+                prefs[KEY_TITLE_STROKE_COLOR] = update.titleStrokeColor
+                prefs[KEY_TITLE_STROKE_PLACEMENT] = update.titleStrokePlacement
+                prefs[KEY_TITLE_STROKE_CORNER] = update.titleStrokeCorner
+                prefs[KEY_TITLE_VERTICAL_ALIGNMENT] = update.titleVerticalAlignment.name
+                prefs[KEY_EDGE_BUTTON_RADIAL_MENU] = update.edgeButtonRadialMenu
+                prefs[KEY_LONG_PRESS_RADIAL_MENUS] = update.longPressRadialMenus
+                prefs[KEY_TITLE_ADVANCED_EXPANDED] = update.titleAdvancedExpanded
+                prefs[KEY_SHOW_ALBUM_ART] = update.showAlbumArt
+                prefs[KEY_ALBUM_ART_COLORS] = update.albumArtColors
+                prefs[KEY_ALBUM_ART_SCALE] = update.albumArtScale.ordinal
+                prefs[KEY_ART_ALIGNMENT_PORTRAIT] = update.artAlignmentPortrait.name
+                prefs[KEY_ART_ALIGNMENT_LANDSCAPE] = update.artAlignmentLandscape.name
+                prefs[KEY_ALBUM_ART_FADE] = update.albumArtFade
+                prefs[KEY_ALBUM_ART_SATURATION] = update.albumArtSaturation.coerceIn(0.0f, 1.0f)
+                prefs[KEY_ART_DISPLAY_LAYOUT] = update.artDisplayLayout.ordinal
+                prefs[KEY_STRETCH_ART] = update.stretchArt
+                prefs[KEY_ECHO_ART_ENABLED] = update.echoArtEnabled
+                prefs[KEY_BLUR_ART_ENABLED] = update.blurArtEnabled
+                prefs[KEY_BLUR_ART_RADIUS] = update.blurArtRadius.coerceIn(4.0f, 60.0f)
+                prefs[KEY_ECHO_ART_COUNT] = update.echoArtCount.coerceIn(1, 5)
+                prefs[KEY_ECHO_FADE_SPREAD] = update.echoFadeSpread.coerceIn(0.10f, 1.0f)
+                prefs[KEY_ECHO_BASE_ALPHA] = update.echoBaseAlpha.coerceIn(0.10f, 1.0f)
+                prefs[KEY_STRETCH_BLEND_POINT] = update.stretchBlendPoint.coerceIn(0.10f, 1.0f)
+                prefs[KEY_STRETCH_BLEND_DISTANCE] = update.stretchBlendDistance.coerceIn(0.0f, 0.50f)
+                prefs[KEY_STRETCH_BLEND_SPAN] = update.stretchBlendPoint.coerceIn(0.10f, 1.0f)
+                prefs[KEY_STRETCH_SAMPLE_WIDTH] = update.stretchSampleWidth.coerceIn(1, 10)
+                prefs[KEY_STRETCH_FADE_EDGE] = update.stretchFadeEdge
+                prefs[KEY_BLEND_PRETREATMENT] = update.blendPretreatment
+                prefs[KEY_MATCH_ART_COLOR_PRIORITY] = update.matchArtColorPriority.ordinal
+                prefs[KEY_ADAPTIVE_DOCKED_ART] = update.adaptiveDockedArt
+                prefs[KEY_SEPARATE_TOUCH_ZONES] = update.separateTouchZones
+                prefs[KEY_HUD_TYPE] = update.hudType.value
+                prefs[KEY_SCRUB_HUD_TYPE] = update.scrubHudType.value
+                prefs[KEY_VOLUME_ALWAYS_ON] = update.volumeAlwaysOn
+                prefs[KEY_SHOW_STATUS_BAR] = update.showStatusBar
+                prefs[KEY_SHOW_ACTIONS] = update.showActions
+                prefs[KEY_HUD_LINE_THICKNESS] = update.hudLineThickness
+                prefs[KEY_HUD_DROP_SHADOW] = update.hudDropShadow
+                prefs[KEY_HUD_SHADOW_BLUR] = update.hudShadowBlur.coerceIn(0.0f, 24.0f)
+                prefs[KEY_HUD_SHADOW_ALPHA] = update.hudShadowAlpha.coerceIn(0.0f, 1.0f)
+                prefs[KEY_HUD_SHADOW_COLOR] = update.hudShadowColor
+                prefs[KEY_ARTIST_FONT_KEY] = update.artistFontKey
+                prefs[KEY_SONG_FONT_KEY] = update.songFontKey
+                prefs[KEY_ALBUM_FONT_KEY] = update.albumFontKey
+                prefs[KEY_ARTIST_BOLD] = update.artistBold
+                prefs[KEY_ARTIST_ITALIC] = update.artistItalic
+                prefs[KEY_ARTIST_UNDERLINE] = update.artistUnderline
+                prefs[KEY_SONG_BOLD] = update.songBold
+                prefs[KEY_SONG_ITALIC] = update.songItalic
+                prefs[KEY_SONG_UNDERLINE] = update.songUnderline
+                prefs[KEY_ALBUM_BOLD] = update.albumBold
+                prefs[KEY_ALBUM_ITALIC] = update.albumItalic
+                prefs[KEY_ALBUM_UNDERLINE] = update.albumUnderline
+                prefs[KEY_KEEP_SCREEN_ON] = update.keepScreenOn
+                prefs[KEY_IMMERSIVE_MODE] = update.immersiveMode
+                prefs[KEY_NUM_EDGE_REGIONS] = update.numEdgeRegions
+                prefs[KEY_NUM_ART_EDGE_REGIONS] = update.numArtEdgeRegions
+                prefs[KEY_MULTI_TOUCH_WINDOW_MS] = update.multiTouchWindowMs
+                prefs[KEY_TOUCH_SLOP_DP] = update.touchSlopDp
+                prefs[KEY_LONG_PRESS_THRESHOLD_MS] = update.longPressThresholdMs
+                prefs[KEY_DOUBLE_TAP_TIMEOUT_MS] = update.doubleTapTimeoutMs
+                prefs[KEY_BOTTOM_BUTTON_SPACE_DP] = update.bottomButtonSpaceDp
+                prefs[KEY_TITLE_ORDER] = update.titleOrder.joinToString(",") { it.name }
+                prefs[KEY_AUTO_CATEGORY_ORDER] = update.autoCategoryOrder.joinToString(",") { it.name }
+                prefs[KEY_AUTO_SHOW_ALBUM_ART] = update.autoShowAlbumArt
+                prefs[KEY_AUTO_ALBUM_STYLE_GRID] = update.autoAlbumStyleGrid
+                prefs[KEY_AUTO_ARTIST_STYLE_GRID] = update.autoArtistStyleGrid
+                prefs[KEY_AUTO_AUTOPLAY_ON_CONNECT] = update.autoAutoplayOnConnect
+                prefs[KEY_AUTO_VOICE_SEARCH] = update.autoVoiceSearch
+                prefs[KEY_AUTO_SPEED_VOLUME_ENABLED] = update.autoSpeedVolumeEnabled
+                prefs[KEY_AUTO_AMBIENT_NOISE_ENABLED] = update.autoAmbientNoiseEnabled
+                prefs[KEY_AUTO_DEFAULT_VOLUME] = update.autoDefaultVolume
+                prefs[KEY_AUTO_MIN_SPEED_THRESHOLD] = update.autoMinSpeedThreshold
+                prefs[KEY_AUTO_SPEED_VOLUME_RATIO] = update.autoSpeedVolumeRatio
+                prefs[KEY_AUTO_SPEED_UNIT] = update.autoSpeedUnit
+                prefs[KEY_DRIVING_MODE_ENABLED] = update.drivingModeEnabled
+                prefs[KEY_AUTO_ENABLE_DRIVING_MODE] = update.autoEnableDrivingMode
+                prefs[KEY_PICKER_ALPHABET_BAR_ON_LEFT] = update.pickerAlphabetBarOnLeft
+                prefs[KEY_MINI_PLAYER_ACTION_BUTTON_ORDER] = update.miniPlayerActionButtonOrder.joinToString(",") { it.name }
+                prefs[KEY_AUTO_ACTION_BUTTON_ORDER] = update.autoActionButtonOrder.joinToString(",") { it.name }
+                prefs[KEY_AUTO_SAFE_ZONE_RATIO] = update.autoSafeZoneRatio
+                prefs[KEY_AUTO_MAPS_SAFE_ZONE_RATIO] = update.autoMapsSafeZoneRatio
+                prefs[KEY_AUTO_ART_PADDING_MODE] = update.autoArtPaddingMode
+                prefs[KEY_AUTO_ADAPTIVE_SCALING] = update.autoAdaptiveScaling
+                prefs[KEY_ART_CACHE_MODE] = update.artCacheMode.name
+                prefs[KEY_AUTO_PURGE_ARTWORK_CACHE] = update.autoPurgeArtworkCache
+                prefs[KEY_ART_CACHE_QUOTA_MB] = update.artCacheQuotaMb
             }
-            prefs[KEY_ARTIST_FONT_SIZE] = update.artistFontSize
-            prefs[KEY_SONG_FONT_SIZE] = update.songFontSize
-            prefs[KEY_ALBUM_FONT_SIZE] = update.albumFontSize
-            prefs[KEY_ARTIST_ALIGNMENT] = update.artistAlignment.name
-            prefs[KEY_SONG_ALIGNMENT] = update.songAlignment.name
-            prefs[KEY_ALBUM_ALIGNMENT] = update.albumAlignment.name
-            prefs[KEY_MINIMUM_FONT_SIZE] = update.minimumFontSize
-            prefs[KEY_TITLE_SHRINK_PORTRAIT] = update.titleShrinkInPortrait
-            prefs[KEY_TITLE_SHRINK_LONG] = update.titleShrinkLong
-            prefs[KEY_TITLE_SCROLL_LONG] = update.titleScrollLong
-            prefs[KEY_TITLE_DROP_SHADOW] = update.titleDropShadow
-            prefs[KEY_TITLE_SHADOW_BLUR] = update.titleShadowBlur.coerceIn(0.0f, 20.0f)
-            prefs[KEY_TITLE_SHADOW_ALPHA] = update.titleShadowAlpha.coerceIn(0.0f, 1.0f)
-            prefs[KEY_TITLE_SHADOW_COLOR] = update.titleShadowColor
-            prefs[KEY_TITLE_SOLID_SHADOW] = update.titleSolidShadow
-            prefs[KEY_TITLE_SOLID_SHADOW_BLUR] = update.titleSolidShadowBlur.coerceIn(0.0f, 30.0f)
-            prefs[KEY_TITLE_SOLID_SHADOW_ALPHA] = update.titleSolidShadowAlpha.coerceIn(0.0f, 1.0f)
-            prefs[KEY_TITLE_SOLID_SHADOW_COLOR] = update.titleSolidShadowColor
-            prefs[KEY_TITLE_SOLID_SHADOW_SIZE] = update.titleSolidShadowSize.coerceIn(2.0f, 30.0f)
-            prefs[KEY_TITLE_STROKE_TEXT] = update.titleStrokeText
-            prefs[KEY_TITLE_STROKE_THICKNESS] = update.titleStrokeThickness.coerceIn(1.0f, 10.0f)
-            prefs[KEY_TITLE_STROKE_COLOR] = update.titleStrokeColor
-            prefs[KEY_TITLE_STROKE_PLACEMENT] = update.titleStrokePlacement
-            prefs[KEY_TITLE_STROKE_CORNER] = update.titleStrokeCorner
-            prefs[KEY_TITLE_ADVANCED_EXPANDED] = update.titleAdvancedExpanded
-            prefs[KEY_SHOW_ALBUM_ART] = update.showAlbumArt
-            prefs[KEY_ALBUM_ART_COLORS] = update.albumArtColors
-            prefs[KEY_ALBUM_ART_SCALE] = update.albumArtScale.ordinal
-            prefs[KEY_ART_ALIGNMENT_PORTRAIT] = update.artAlignmentPortrait.name
-            prefs[KEY_ART_ALIGNMENT_LANDSCAPE] = update.artAlignmentLandscape.name
-            prefs[KEY_ALBUM_ART_FADE] = update.albumArtFade
-            prefs[KEY_ALBUM_ART_SATURATION] = update.albumArtSaturation.coerceIn(0.0f, 1.0f)
-            prefs[KEY_ART_DISPLAY_LAYOUT] = update.artDisplayLayout.ordinal
-            prefs[KEY_STRETCH_ART] = update.stretchArt
-            prefs[KEY_ECHO_ART_ENABLED] = update.echoArtEnabled
-            prefs[KEY_BLUR_ART_ENABLED] = update.blurArtEnabled
-            prefs[KEY_BLUR_ART_RADIUS] = update.blurArtRadius.coerceIn(4.0f, 60.0f)
-            prefs[KEY_ECHO_ART_COUNT] = update.echoArtCount.coerceIn(1, 5)
-            prefs[KEY_ECHO_FADE_SPREAD] = update.echoFadeSpread.coerceIn(0.10f, 1.0f)
-            prefs[KEY_ECHO_BASE_ALPHA] = update.echoBaseAlpha.coerceIn(0.10f, 1.0f)
-            prefs[KEY_STRETCH_BLEND_POINT] = update.stretchBlendPoint.coerceIn(0.10f, 1.0f)
-            prefs[KEY_STRETCH_BLEND_DISTANCE] = update.stretchBlendDistance.coerceIn(0.0f, 0.50f)
-            prefs[KEY_STRETCH_BLEND_SPAN] = update.stretchBlendPoint.coerceIn(0.10f, 1.0f)
-            prefs[KEY_STRETCH_SAMPLE_WIDTH] = update.stretchSampleWidth.coerceIn(1, 10)
-            prefs[KEY_STRETCH_FADE_EDGE] = update.stretchFadeEdge
-            prefs[KEY_BLEND_PRETREATMENT] = update.blendPretreatment
-            prefs[KEY_MATCH_ART_COLOR_PRIORITY] = update.matchArtColorPriority.ordinal
-            prefs[KEY_ADAPTIVE_DOCKED_ART] = update.adaptiveDockedArt
-            prefs[KEY_SEPARATE_TOUCH_ZONES] = update.separateTouchZones
-            prefs[KEY_HUD_TYPE] = update.hudType.value
-            prefs[KEY_SCRUB_HUD_TYPE] = update.scrubHudType.value
-            prefs[KEY_VOLUME_ALWAYS_ON] = update.volumeAlwaysOn
-            prefs[KEY_SHOW_STATUS_BAR] = update.showStatusBar
-            prefs[KEY_SHOW_ACTIONS] = update.showActions
-            prefs[KEY_HUD_LINE_THICKNESS] = update.hudLineThickness
-            prefs[KEY_HUD_DROP_SHADOW] = update.hudDropShadow
-            prefs[KEY_HUD_SHADOW_BLUR] = update.hudShadowBlur.coerceIn(0.0f, 24.0f)
-            prefs[KEY_HUD_SHADOW_ALPHA] = update.hudShadowAlpha.coerceIn(0.0f, 1.0f)
-            prefs[KEY_HUD_SHADOW_COLOR] = update.hudShadowColor
-            prefs[KEY_ARTIST_FONT_KEY] = update.artistFontKey
-            prefs[KEY_SONG_FONT_KEY] = update.songFontKey
-            prefs[KEY_ALBUM_FONT_KEY] = update.albumFontKey
-            prefs[KEY_ARTIST_BOLD] = update.artistBold
-            prefs[KEY_ARTIST_ITALIC] = update.artistItalic
-            prefs[KEY_ARTIST_UNDERLINE] = update.artistUnderline
-            prefs[KEY_SONG_BOLD] = update.songBold
-            prefs[KEY_SONG_ITALIC] = update.songItalic
-            prefs[KEY_SONG_UNDERLINE] = update.songUnderline
-            prefs[KEY_ALBUM_BOLD] = update.albumBold
-            prefs[KEY_ALBUM_ITALIC] = update.albumItalic
-            prefs[KEY_ALBUM_UNDERLINE] = update.albumUnderline
-            prefs[KEY_KEEP_SCREEN_ON] = update.keepScreenOn
-            prefs[KEY_IMMERSIVE_MODE] = update.immersiveMode
-            prefs[KEY_NUM_EDGE_REGIONS] = update.numEdgeRegions
-            prefs[KEY_NUM_ART_EDGE_REGIONS] = update.numArtEdgeRegions
-            prefs[KEY_MULTI_TOUCH_WINDOW_MS] = update.multiTouchWindowMs
-            prefs[KEY_TOUCH_SLOP_DP] = update.touchSlopDp
-            prefs[KEY_LONG_PRESS_THRESHOLD_MS] = update.longPressThresholdMs
-            prefs[KEY_DOUBLE_TAP_TIMEOUT_MS] = update.doubleTapTimeoutMs
-            prefs[KEY_BOTTOM_BUTTON_SPACE_DP] = update.bottomButtonSpaceDp
-            prefs[KEY_TITLE_ORDER] = update.titleOrder.joinToString(",") { it.name }
-            prefs[KEY_AUTO_CATEGORY_ORDER] = update.autoCategoryOrder.joinToString(",") { it.name }
-            prefs[KEY_AUTO_SHOW_ALBUM_ART] = update.autoShowAlbumArt
-            prefs[KEY_AUTO_ALBUM_STYLE_GRID] = update.autoAlbumStyleGrid
-            prefs[KEY_AUTO_ARTIST_STYLE_GRID] = update.autoArtistStyleGrid
-            prefs[KEY_AUTO_AUTOPLAY_ON_CONNECT] = update.autoAutoplayOnConnect
-            prefs[KEY_AUTO_VOICE_SEARCH] = update.autoVoiceSearch
-            prefs[KEY_AUTO_SPEED_VOLUME_ENABLED] = update.autoSpeedVolumeEnabled
-            prefs[KEY_AUTO_AMBIENT_NOISE_ENABLED] = update.autoAmbientNoiseEnabled
-            prefs[KEY_AUTO_DEFAULT_VOLUME] = update.autoDefaultVolume
-            prefs[KEY_AUTO_MIN_SPEED_THRESHOLD] = update.autoMinSpeedThreshold
-            prefs[KEY_AUTO_SPEED_VOLUME_RATIO] = update.autoSpeedVolumeRatio
-            prefs[KEY_AUTO_SPEED_UNIT] = update.autoSpeedUnit
-            prefs[KEY_DRIVING_MODE_ENABLED] = update.drivingModeEnabled
-            prefs[KEY_AUTO_ENABLE_DRIVING_MODE] = update.autoEnableDrivingMode
-            prefs[KEY_PICKER_ALPHABET_BAR_ON_LEFT] = update.pickerAlphabetBarOnLeft
-            prefs[KEY_MINI_PLAYER_ACTION_BUTTON_ORDER] = update.miniPlayerActionButtonOrder.joinToString(",") { it.name }
-            prefs[KEY_AUTO_ACTION_BUTTON_ORDER] = update.autoActionButtonOrder.joinToString(",") { it.name }
-            prefs[KEY_AUTO_SAFE_ZONE_RATIO] = update.autoSafeZoneRatio
-            prefs[KEY_AUTO_ART_PADDING_MODE] = update.autoArtPaddingMode
-            prefs[KEY_AUTO_ADAPTIVE_SCALING] = update.autoAdaptiveScaling
         }
     }
 
@@ -1945,13 +1932,17 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    suspend fun exportSettingsToJson(): String {
+    suspend fun exportSettingsToJson(
+        categories: Set<BackupCategory> = BackupCategory.entries.toSet()
+    ): String {
         val display = displaySettingsFlow.first()
         val theme = themeSettingsFlow.first()
         val bindings = gestureBindingsFlow.first()
         val gpsVolume = gpsVolumeEnabledFlow.first()
         val gpsSens = gpsSensitivityFlow.first()
         val autoRescan = autoRescanFlow.first()
+        val profiles = profilesFlow.first()
+        val activeId = activeProfileIdFlow.first()
 
         return SettingsBackupHelper.exportToJson(
             display = display,
@@ -1959,22 +1950,28 @@ class SettingsDataStore(private val context: Context) {
             bindings = bindings,
             gpsVolume = gpsVolume,
             gpsSens = gpsSens,
-            autoRescan = autoRescan
+            autoRescan = autoRescan,
+            profiles = profiles,
+            activeProfileId = activeId,
+            categories = categories
         )
     }
 
-    suspend fun importSettingsFromJson(jsonString: String): Boolean {
+    suspend fun importSettingsFromJson(
+        jsonString: String,
+        categories: Set<BackupCategory> = BackupCategory.entries.toSet()
+    ): Boolean {
         return try {
             val json = org.json.JSONObject(jsonString)
 
-            if (json.has("profiles")) {
+            if (BackupCategory.PROFILES in categories && json.has("profiles")) {
                 val profilesArray = json.getJSONArray("profiles")
                 val importedProfiles = Profile.listFromJson(profilesArray.toString())
                 context.dataStore.edit { prefs ->
                     prefs[KEY_PROFILES_JSON] = Profile.listToJson(importedProfiles)
                 }
             }
-            if (json.has("activeProfileId")) {
+            if (BackupCategory.PROFILES in categories && json.has("activeProfileId")) {
                 val activeId = json.getString("activeProfileId")
                 context.dataStore.edit { prefs ->
                     prefs[KEY_ACTIVE_PROFILE_ID] = activeId
@@ -1984,109 +1981,119 @@ class SettingsDataStore(private val context: Context) {
             if (json.has("displaySettings")) {
                 val dJson = json.getJSONObject("displaySettings")
                 val currentDisplay = displaySettingsFlow.first()
+                val isDisplay = BackupCategory.DISPLAY in categories
+                val isArt = BackupCategory.ARTWORK in categories
+                val isHud = BackupCategory.HUD_EDGE in categories
+                val isAuto = BackupCategory.AUDIO_AUTO in categories
+
                 val newDisplay = currentDisplay.copy(
-                    artistFontSize = dJson.optDouble("artistFontSize", currentDisplay.artistFontSize.toDouble()).toFloat(),
-                    songFontSize = dJson.optDouble("songFontSize", currentDisplay.songFontSize.toDouble()).toFloat(),
-                    albumFontSize = dJson.optDouble("albumFontSize", currentDisplay.albumFontSize.toDouble()).toFloat(),
-                    artistAlignment = runCatching { TextAlignmentOption.valueOf(dJson.getString("artistAlignment")) }.getOrDefault(currentDisplay.artistAlignment),
-                    songAlignment = runCatching { TextAlignmentOption.valueOf(dJson.getString("songAlignment")) }.getOrDefault(currentDisplay.songAlignment),
-                    albumAlignment = runCatching { TextAlignmentOption.valueOf(dJson.getString("albumAlignment")) }.getOrDefault(currentDisplay.albumAlignment),
-                    minimumFontSize = dJson.optDouble("minimumFontSize", currentDisplay.minimumFontSize.toDouble()).toFloat(),
-                    titleShrinkInPortrait = dJson.optBoolean("titleShrinkInPortrait", currentDisplay.titleShrinkInPortrait),
-                    titleShrinkLong = dJson.optBoolean("titleShrinkLong", currentDisplay.titleShrinkLong),
-                    titleScrollLong = dJson.optBoolean("titleScrollLong", currentDisplay.titleScrollLong),
-                    showAlbumArt = dJson.optBoolean("showAlbumArt", currentDisplay.showAlbumArt),
-                    albumArtColors = dJson.optBoolean("albumArtColors", currentDisplay.albumArtColors),
-                    albumArtScale = runCatching { ArtScaleOption.valueOf(dJson.getString("albumArtScale")) }.getOrDefault(currentDisplay.albumArtScale),
-                    artAlignmentPortrait = runCatching { ArtAlignmentPortrait.valueOf(dJson.getString("artAlignmentPortrait")) }.getOrDefault(currentDisplay.artAlignmentPortrait),
-                    artAlignmentLandscape = runCatching { ArtAlignmentLandscape.valueOf(dJson.getString("artAlignmentLandscape")) }.getOrDefault(currentDisplay.artAlignmentLandscape),
-                    albumArtFade = dJson.optDouble("albumArtFade", currentDisplay.albumArtFade.toDouble()).toFloat(),
-                    albumArtSaturation = dJson.optDouble("albumArtSaturation", currentDisplay.albumArtSaturation.toDouble()).toFloat().coerceIn(0.0f, 1.0f),
-                    artDisplayLayout = runCatching { ArtLayoutOption.valueOf(dJson.getString("artDisplayLayout")) }.getOrDefault(currentDisplay.artDisplayLayout),
-                    stretchArt = dJson.optBoolean("stretchArt", currentDisplay.stretchArt),
-                    echoArtEnabled = dJson.optBoolean("echoArtEnabled", currentDisplay.echoArtEnabled),
-                    blurArtEnabled = dJson.optBoolean("blurArtEnabled", currentDisplay.blurArtEnabled),
-                    blurArtRadius = dJson.optDouble("blurArtRadius", currentDisplay.blurArtRadius.toDouble()).toFloat().coerceIn(4.0f, 60.0f),
-                    echoArtCount = dJson.optInt("echoArtCount", currentDisplay.echoArtCount).coerceIn(1, 5),
-                    echoFadeSpread = dJson.optDouble("echoFadeSpread", currentDisplay.echoFadeSpread.toDouble()).toFloat().coerceIn(0.10f, 1.0f),
-                    echoBaseAlpha = dJson.optDouble("echoBaseAlpha", currentDisplay.echoBaseAlpha.toDouble()).toFloat().coerceIn(0.10f, 1.0f),
-                    stretchBlendPoint = dJson.optDouble("stretchBlendPoint", dJson.optDouble("stretchBlendSpan", currentDisplay.stretchBlendPoint.toDouble())).toFloat().coerceIn(0.10f, 1.0f),
-                    stretchBlendDistance = dJson.optDouble("stretchBlendDistance", currentDisplay.stretchBlendDistance.toDouble()).toFloat().coerceIn(0.0f, 0.50f),
-                    stretchSampleWidth = dJson.optInt("stretchSampleWidth", currentDisplay.stretchSampleWidth).coerceIn(1, 10),
-                    stretchFadeEdge = dJson.optBoolean("stretchFadeEdge", currentDisplay.stretchFadeEdge),
-                    blendPretreatment = dJson.optBoolean("blendPretreatment", currentDisplay.blendPretreatment),
-                    matchArtColorPriority = runCatching { ArtColorPriority.valueOf(dJson.getString("matchArtColorPriority")) }.getOrDefault(currentDisplay.matchArtColorPriority),
-                    adaptiveDockedArt = dJson.optBoolean("adaptiveDockedArt", currentDisplay.adaptiveDockedArt),
-                    separateTouchZones = dJson.optBoolean("separateTouchZones", currentDisplay.separateTouchZones),
-                    hudType = runCatching { HudTypeOption.valueOf(dJson.getString("hudType")) }.getOrDefault(currentDisplay.hudType),
-                    scrubHudType = runCatching { ScrubHudTypeOption.valueOf(dJson.getString("scrubHudType")) }.getOrDefault(currentDisplay.scrubHudType),
-                    volumeAlwaysOn = dJson.optBoolean("volumeAlwaysOn", currentDisplay.volumeAlwaysOn),
-                    showStatusBar = dJson.optBoolean("showStatusBar", currentDisplay.showStatusBar),
-                    showActions = dJson.optBoolean("showActions", currentDisplay.showActions),
-                    hudLineThickness = dJson.optDouble("hudLineThickness", currentDisplay.hudLineThickness.toDouble()).toFloat(),
-                    hudDropShadow = dJson.optBoolean("hudDropShadow", currentDisplay.hudDropShadow),
-                    hudShadowBlur = dJson.optDouble("hudShadowBlur", currentDisplay.hudShadowBlur.toDouble()).toFloat().coerceIn(0.0f, 24.0f),
-                    hudShadowAlpha = dJson.optDouble("hudShadowAlpha", currentDisplay.hudShadowAlpha.toDouble()).toFloat().coerceIn(0.0f, 1.0f),
-                    hudShadowColor = dJson.optInt("hudShadowColor", currentDisplay.hudShadowColor),
-                    artistFontKey = dJson.optString("artistFontKey", currentDisplay.artistFontKey),
-                    songFontKey = dJson.optString("songFontKey", currentDisplay.songFontKey),
-                    albumFontKey = dJson.optString("albumFontKey", currentDisplay.albumFontKey),
-                    artistBold = dJson.optBoolean("artistBold", currentDisplay.artistBold),
-                    artistItalic = dJson.optBoolean("artistItalic", currentDisplay.artistItalic),
-                    artistUnderline = dJson.optBoolean("artistUnderline", currentDisplay.artistUnderline),
-                    songBold = dJson.optBoolean("songBold", currentDisplay.songBold),
-                    songItalic = dJson.optBoolean("songItalic", currentDisplay.songItalic),
-                    songUnderline = dJson.optBoolean("songUnderline", currentDisplay.songUnderline),
-                    albumBold = dJson.optBoolean("albumBold", currentDisplay.albumBold),
-                    albumItalic = dJson.optBoolean("albumItalic", currentDisplay.albumItalic),
-                    albumUnderline = dJson.optBoolean("albumUnderline", currentDisplay.albumUnderline),
-                    keepScreenOn = dJson.optBoolean("keepScreenOn", currentDisplay.keepScreenOn),
-                    immersiveMode = dJson.optBoolean("immersiveMode", currentDisplay.immersiveMode),
-                    numEdgeRegions = dJson.optInt("numEdgeRegions", currentDisplay.numEdgeRegions),
-                    numArtEdgeRegions = dJson.optInt("numArtEdgeRegions", currentDisplay.numArtEdgeRegions),
-                    titleOrder = dJson.optString("titleOrder", "")
+                    artistFontSize = if (isDisplay) dJson.optDouble("artistFontSize", currentDisplay.artistFontSize.toDouble()).toFloat() else currentDisplay.artistFontSize,
+                    songFontSize = if (isDisplay) dJson.optDouble("songFontSize", currentDisplay.songFontSize.toDouble()).toFloat() else currentDisplay.songFontSize,
+                    albumFontSize = if (isDisplay) dJson.optDouble("albumFontSize", currentDisplay.albumFontSize.toDouble()).toFloat() else currentDisplay.albumFontSize,
+                    artistAlignment = if (isDisplay) runCatching { TextAlignmentOption.valueOf(dJson.getString("artistAlignment")) }.getOrDefault(currentDisplay.artistAlignment) else currentDisplay.artistAlignment,
+                    songAlignment = if (isDisplay) runCatching { TextAlignmentOption.valueOf(dJson.getString("songAlignment")) }.getOrDefault(currentDisplay.songAlignment) else currentDisplay.songAlignment,
+                    albumAlignment = if (isDisplay) runCatching { TextAlignmentOption.valueOf(dJson.getString("albumAlignment")) }.getOrDefault(currentDisplay.albumAlignment) else currentDisplay.albumAlignment,
+                    minimumFontSize = if (isDisplay) dJson.optDouble("minimumFontSize", currentDisplay.minimumFontSize.toDouble()).toFloat() else currentDisplay.minimumFontSize,
+                    titleShrinkInPortrait = if (isDisplay) dJson.optBoolean("titleShrinkInPortrait", currentDisplay.titleShrinkInPortrait) else currentDisplay.titleShrinkInPortrait,
+                    titleShrinkLong = if (isDisplay) dJson.optBoolean("titleShrinkLong", currentDisplay.titleShrinkLong) else currentDisplay.titleShrinkLong,
+                    titleScrollLong = if (isDisplay) dJson.optBoolean("titleScrollLong", currentDisplay.titleScrollLong) else currentDisplay.titleScrollLong,
+                    titleVerticalAlignment = if (isDisplay) runCatching { TitleVerticalAlignment.valueOf(dJson.getString("titleVerticalAlignment")) }.getOrDefault(currentDisplay.titleVerticalAlignment) else currentDisplay.titleVerticalAlignment,
+                    artistFontKey = if (isDisplay) dJson.optString("artistFontKey", currentDisplay.artistFontKey) else currentDisplay.artistFontKey,
+                    songFontKey = if (isDisplay) dJson.optString("songFontKey", currentDisplay.songFontKey) else currentDisplay.songFontKey,
+                    albumFontKey = if (isDisplay) dJson.optString("albumFontKey", currentDisplay.albumFontKey) else currentDisplay.albumFontKey,
+                    artistBold = if (isDisplay) dJson.optBoolean("artistBold", currentDisplay.artistBold) else currentDisplay.artistBold,
+                    artistItalic = if (isDisplay) dJson.optBoolean("artistItalic", currentDisplay.artistItalic) else currentDisplay.artistItalic,
+                    artistUnderline = if (isDisplay) dJson.optBoolean("artistUnderline", currentDisplay.artistUnderline) else currentDisplay.artistUnderline,
+                    songBold = if (isDisplay) dJson.optBoolean("songBold", currentDisplay.songBold) else currentDisplay.songBold,
+                    songItalic = if (isDisplay) dJson.optBoolean("songItalic", currentDisplay.songItalic) else currentDisplay.songItalic,
+                    songUnderline = if (isDisplay) dJson.optBoolean("songUnderline", currentDisplay.songUnderline) else currentDisplay.songUnderline,
+                    albumBold = if (isDisplay) dJson.optBoolean("albumBold", currentDisplay.albumBold) else currentDisplay.albumBold,
+                    albumItalic = if (isDisplay) dJson.optBoolean("albumItalic", currentDisplay.albumItalic) else currentDisplay.albumItalic,
+                    albumUnderline = if (isDisplay) dJson.optBoolean("albumUnderline", currentDisplay.albumUnderline) else currentDisplay.albumUnderline,
+                    keepScreenOn = if (isDisplay) dJson.optBoolean("keepScreenOn", currentDisplay.keepScreenOn) else currentDisplay.keepScreenOn,
+                    immersiveMode = if (isDisplay) dJson.optBoolean("immersiveMode", currentDisplay.immersiveMode) else currentDisplay.immersiveMode,
+                    titleOrder = if (isDisplay) dJson.optString("titleOrder", "")
                         .split(",")
                         .mapNotNull { name -> runCatching { TitleRowType.valueOf(name.trim()) }.getOrNull() }
-                        .ifEmpty { currentDisplay.titleOrder },
-                    autoCategoryOrder = dJson.optString("autoCategoryOrder", "")
+                        .ifEmpty { currentDisplay.titleOrder } else currentDisplay.titleOrder,
+
+                    showAlbumArt = if (isArt) dJson.optBoolean("showAlbumArt", currentDisplay.showAlbumArt) else currentDisplay.showAlbumArt,
+                    albumArtColors = if (isArt) dJson.optBoolean("albumArtColors", currentDisplay.albumArtColors) else currentDisplay.albumArtColors,
+                    albumArtScale = if (isArt) runCatching { ArtScaleOption.valueOf(dJson.getString("albumArtScale")) }.getOrDefault(currentDisplay.albumArtScale) else currentDisplay.albumArtScale,
+                    artAlignmentPortrait = if (isArt) runCatching { ArtAlignmentPortrait.valueOf(dJson.getString("artAlignmentPortrait")) }.getOrDefault(currentDisplay.artAlignmentPortrait) else currentDisplay.artAlignmentPortrait,
+                    artAlignmentLandscape = if (isArt) runCatching { ArtAlignmentLandscape.valueOf(dJson.getString("artAlignmentLandscape")) }.getOrDefault(currentDisplay.artAlignmentLandscape) else currentDisplay.artAlignmentLandscape,
+                    albumArtFade = if (isArt) dJson.optDouble("albumArtFade", currentDisplay.albumArtFade.toDouble()).toFloat() else currentDisplay.albumArtFade,
+                    albumArtSaturation = if (isArt) dJson.optDouble("albumArtSaturation", currentDisplay.albumArtSaturation.toDouble()).toFloat().coerceIn(0.0f, 1.0f) else currentDisplay.albumArtSaturation,
+                    artDisplayLayout = if (isArt) runCatching { ArtLayoutOption.valueOf(dJson.getString("artDisplayLayout")) }.getOrDefault(currentDisplay.artDisplayLayout) else currentDisplay.artDisplayLayout,
+                    stretchArt = if (isArt) dJson.optBoolean("stretchArt", currentDisplay.stretchArt) else currentDisplay.stretchArt,
+                    echoArtEnabled = if (isArt) dJson.optBoolean("echoArtEnabled", currentDisplay.echoArtEnabled) else currentDisplay.echoArtEnabled,
+                    blurArtEnabled = if (isArt) dJson.optBoolean("blurArtEnabled", currentDisplay.blurArtEnabled) else currentDisplay.blurArtEnabled,
+                    blurArtRadius = if (isArt) dJson.optDouble("blurArtRadius", currentDisplay.blurArtRadius.toDouble()).toFloat().coerceIn(4.0f, 60.0f) else currentDisplay.blurArtRadius,
+                    echoArtCount = if (isArt) dJson.optInt("echoArtCount", currentDisplay.echoArtCount).coerceIn(1, 5) else currentDisplay.echoArtCount,
+                    echoFadeSpread = if (isArt) dJson.optDouble("echoFadeSpread", currentDisplay.echoFadeSpread.toDouble()).toFloat().coerceIn(0.10f, 1.0f) else currentDisplay.echoFadeSpread,
+                    echoBaseAlpha = if (isArt) dJson.optDouble("echoBaseAlpha", currentDisplay.echoBaseAlpha.toDouble()).toFloat().coerceIn(0.10f, 1.0f) else currentDisplay.echoBaseAlpha,
+                    stretchBlendPoint = if (isArt) dJson.optDouble("stretchBlendPoint", dJson.optDouble("stretchBlendSpan", currentDisplay.stretchBlendPoint.toDouble())).toFloat().coerceIn(0.10f, 1.0f) else currentDisplay.stretchBlendPoint,
+                    stretchBlendDistance = if (isArt) dJson.optDouble("stretchBlendDistance", currentDisplay.stretchBlendDistance.toDouble()).toFloat().coerceIn(0.0f, 0.50f) else currentDisplay.stretchBlendDistance,
+                    stretchSampleWidth = if (isArt) dJson.optInt("stretchSampleWidth", currentDisplay.stretchSampleWidth).coerceIn(1, 10) else currentDisplay.stretchSampleWidth,
+                    stretchFadeEdge = if (isArt) dJson.optBoolean("stretchFadeEdge", currentDisplay.stretchFadeEdge) else currentDisplay.stretchFadeEdge,
+                    blendPretreatment = if (isArt) dJson.optBoolean("blendPretreatment", currentDisplay.blendPretreatment) else currentDisplay.blendPretreatment,
+                    matchArtColorPriority = if (isArt) runCatching { ArtColorPriority.valueOf(dJson.getString("matchArtColorPriority")) }.getOrDefault(currentDisplay.matchArtColorPriority) else currentDisplay.matchArtColorPriority,
+                    adaptiveDockedArt = if (isArt) dJson.optBoolean("adaptiveDockedArt", currentDisplay.adaptiveDockedArt) else currentDisplay.adaptiveDockedArt,
+                    separateTouchZones = if (isArt) dJson.optBoolean("separateTouchZones", currentDisplay.separateTouchZones) else currentDisplay.separateTouchZones,
+
+                    edgeButtonRadialMenu = if (isHud) dJson.optBoolean("edgeButtonRadialMenu", currentDisplay.edgeButtonRadialMenu) else currentDisplay.edgeButtonRadialMenu,
+                    hudType = if (isHud) runCatching { HudTypeOption.valueOf(dJson.getString("hudType")) }.getOrDefault(currentDisplay.hudType) else currentDisplay.hudType,
+                    scrubHudType = if (isHud) runCatching { ScrubHudTypeOption.valueOf(dJson.getString("scrubHudType")) }.getOrDefault(currentDisplay.scrubHudType) else currentDisplay.scrubHudType,
+                    volumeAlwaysOn = if (isHud) dJson.optBoolean("volumeAlwaysOn", currentDisplay.volumeAlwaysOn) else currentDisplay.volumeAlwaysOn,
+                    showStatusBar = if (isHud) dJson.optBoolean("showStatusBar", currentDisplay.showStatusBar) else currentDisplay.showStatusBar,
+                    showActions = if (isHud) dJson.optBoolean("showActions", currentDisplay.showActions) else currentDisplay.showActions,
+                    hudLineThickness = if (isHud) dJson.optDouble("hudLineThickness", currentDisplay.hudLineThickness.toDouble()).toFloat() else currentDisplay.hudLineThickness,
+                    hudDropShadow = if (isHud) dJson.optBoolean("hudDropShadow", currentDisplay.hudDropShadow) else currentDisplay.hudDropShadow,
+                    hudShadowBlur = if (isHud) dJson.optDouble("hudShadowBlur", currentDisplay.hudShadowBlur.toDouble()).toFloat().coerceIn(0.0f, 24.0f) else currentDisplay.hudShadowBlur,
+                    hudShadowAlpha = if (isHud) dJson.optDouble("hudShadowAlpha", currentDisplay.hudShadowAlpha.toDouble()).toFloat().coerceIn(0.0f, 1.0f) else currentDisplay.hudShadowAlpha,
+                    hudShadowColor = if (isHud) dJson.optInt("hudShadowColor", currentDisplay.hudShadowColor) else currentDisplay.hudShadowColor,
+                    numEdgeRegions = if (isHud) dJson.optInt("numEdgeRegions", currentDisplay.numEdgeRegions) else currentDisplay.numEdgeRegions,
+                    numArtEdgeRegions = if (isHud) dJson.optInt("numArtEdgeRegions", currentDisplay.numArtEdgeRegions) else currentDisplay.numArtEdgeRegions,
+
+                    autoCategoryOrder = if (isAuto) dJson.optString("autoCategoryOrder", "")
                         .split(",")
                         .mapNotNull { name -> runCatching { AutoCategory.valueOf(name.trim()) }.getOrNull() }
-                        .ifEmpty { currentDisplay.autoCategoryOrder },
-                    autoShowAlbumArt = dJson.optBoolean("autoShowAlbumArt", currentDisplay.autoShowAlbumArt),
-                    autoAlbumStyleGrid = dJson.optBoolean("autoAlbumStyleGrid", currentDisplay.autoAlbumStyleGrid),
-                    autoArtistStyleGrid = dJson.optBoolean("autoArtistStyleGrid", currentDisplay.autoArtistStyleGrid),
-                    autoAutoplayOnConnect = dJson.optBoolean("autoAutoplayOnConnect", currentDisplay.autoAutoplayOnConnect),
-                    autoVoiceSearch = dJson.optBoolean("autoVoiceSearch", currentDisplay.autoVoiceSearch),
-                    autoSpeedVolumeEnabled = dJson.optBoolean("autoSpeedVolumeEnabled", currentDisplay.autoSpeedVolumeEnabled),
-                    autoAmbientNoiseEnabled = dJson.optBoolean("autoAmbientNoiseEnabled", currentDisplay.autoAmbientNoiseEnabled),
-                    autoDefaultVolume = dJson.optInt("autoDefaultVolume", currentDisplay.autoDefaultVolume),
-                    autoMinSpeedThreshold = dJson.optDouble("autoMinSpeedThreshold", currentDisplay.autoMinSpeedThreshold.toDouble()).toFloat(),
-                    autoSpeedVolumeRatio = dJson.optDouble("autoSpeedVolumeRatio", currentDisplay.autoSpeedVolumeRatio.toDouble()).toFloat(),
-                    autoSpeedUnit = dJson.optString("autoSpeedUnit", currentDisplay.autoSpeedUnit),
-                    drivingModeEnabled = dJson.optBoolean("drivingModeEnabled", currentDisplay.drivingModeEnabled),
-                    autoEnableDrivingMode = dJson.optBoolean("autoEnableDrivingMode", currentDisplay.autoEnableDrivingMode),
-                    autoSafeZoneRatio = dJson.optDouble("autoSafeZoneRatio", currentDisplay.autoSafeZoneRatio.toDouble()).toFloat(),
-                    autoArtPaddingMode = dJson.optString("autoArtPaddingMode", currentDisplay.autoArtPaddingMode),
-                    pickerAlphabetBarOnLeft = dJson.optBoolean("pickerAlphabetBarOnLeft", currentDisplay.pickerAlphabetBarOnLeft),
-                    miniPlayerActionButtonOrder = dJson.optString("miniPlayerActionButtonOrder", "")
+                        .ifEmpty { currentDisplay.autoCategoryOrder } else currentDisplay.autoCategoryOrder,
+                    autoShowAlbumArt = if (isAuto) dJson.optBoolean("autoShowAlbumArt", currentDisplay.autoShowAlbumArt) else currentDisplay.autoShowAlbumArt,
+                    autoAlbumStyleGrid = if (isAuto) dJson.optBoolean("autoAlbumStyleGrid", currentDisplay.autoAlbumStyleGrid) else currentDisplay.autoAlbumStyleGrid,
+                    autoArtistStyleGrid = if (isAuto) dJson.optBoolean("autoArtistStyleGrid", currentDisplay.autoArtistStyleGrid) else currentDisplay.autoArtistStyleGrid,
+                    autoAutoplayOnConnect = if (isAuto) dJson.optBoolean("autoAutoplayOnConnect", currentDisplay.autoAutoplayOnConnect) else currentDisplay.autoAutoplayOnConnect,
+                    autoVoiceSearch = if (isAuto) dJson.optBoolean("autoVoiceSearch", currentDisplay.autoVoiceSearch) else currentDisplay.autoVoiceSearch,
+                    autoSpeedVolumeEnabled = if (isAuto) dJson.optBoolean("autoSpeedVolumeEnabled", currentDisplay.autoSpeedVolumeEnabled) else currentDisplay.autoSpeedVolumeEnabled,
+                    autoAmbientNoiseEnabled = if (isAuto) dJson.optBoolean("autoAmbientNoiseEnabled", currentDisplay.autoAmbientNoiseEnabled) else currentDisplay.autoAmbientNoiseEnabled,
+                    autoDefaultVolume = if (isAuto) dJson.optInt("autoDefaultVolume", currentDisplay.autoDefaultVolume) else currentDisplay.autoDefaultVolume,
+                    autoMinSpeedThreshold = if (isAuto) dJson.optDouble("autoMinSpeedThreshold", currentDisplay.autoMinSpeedThreshold.toDouble()).toFloat() else currentDisplay.autoMinSpeedThreshold,
+                    autoSpeedVolumeRatio = if (isAuto) dJson.optDouble("autoSpeedVolumeRatio", currentDisplay.autoSpeedVolumeRatio.toDouble()).toFloat() else currentDisplay.autoSpeedVolumeRatio,
+                    autoSpeedUnit = if (isAuto) dJson.optString("autoSpeedUnit", currentDisplay.autoSpeedUnit) else currentDisplay.autoSpeedUnit,
+                    drivingModeEnabled = if (isAuto) dJson.optBoolean("drivingModeEnabled", currentDisplay.drivingModeEnabled) else currentDisplay.drivingModeEnabled,
+                    autoEnableDrivingMode = if (isAuto) dJson.optBoolean("autoEnableDrivingMode", currentDisplay.autoEnableDrivingMode) else currentDisplay.autoEnableDrivingMode,
+                    autoSafeZoneRatio = if (isAuto) dJson.optDouble("autoSafeZoneRatio", currentDisplay.autoSafeZoneRatio.toDouble()).toFloat() else currentDisplay.autoSafeZoneRatio,
+                    autoArtPaddingMode = if (isAuto) dJson.optString("autoArtPaddingMode", currentDisplay.autoArtPaddingMode) else currentDisplay.autoArtPaddingMode,
+                    pickerAlphabetBarOnLeft = if (isAuto) dJson.optBoolean("pickerAlphabetBarOnLeft", currentDisplay.pickerAlphabetBarOnLeft) else currentDisplay.pickerAlphabetBarOnLeft,
+                    miniPlayerActionButtonOrder = if (isAuto) dJson.optString("miniPlayerActionButtonOrder", "")
                         .split(",")
                         .asSequence()
                         .mapNotNull { name -> runCatching { GestureAction.valueOf(name.trim()) }.getOrNull() ?: GestureAction.fromKey(name.trim()) }
                         .filter { (it != GestureAction.UNASSIGNED) && (it != GestureAction.OTHER_OPTION) }
                         .toList()
-                        .ifEmpty { currentDisplay.miniPlayerActionButtonOrder },
-                    autoActionButtonOrder = dJson.optString("autoActionButtonOrder", "")
+                        .ifEmpty { currentDisplay.miniPlayerActionButtonOrder } else currentDisplay.miniPlayerActionButtonOrder,
+                    autoActionButtonOrder = if (isAuto) dJson.optString("autoActionButtonOrder", "")
                         .split(",")
                         .asSequence()
                         .mapNotNull { name -> runCatching { GestureAction.valueOf(name.trim()) }.getOrNull() ?: GestureAction.fromKey(name.trim()) }
                         .filter { (it != GestureAction.UNASSIGNED) && (it != GestureAction.OTHER_OPTION) }
                         .toList()
-                        .ifEmpty { currentDisplay.autoActionButtonOrder }
+                        .ifEmpty { currentDisplay.autoActionButtonOrder } else currentDisplay.autoActionButtonOrder
                 )
                 updateDisplaySettings(newDisplay)
             }
 
-            if (json.has("themeSettings")) {
+            if (BackupCategory.THEMES in categories && json.has("themeSettings")) {
                 val tJson = json.getJSONObject("themeSettings")
                 val currentTheme = themeSettingsFlow.first()
                 val newTheme = currentTheme.copy(
@@ -2116,7 +2123,7 @@ class SettingsDataStore(private val context: Context) {
                 updateThemeSettings(newTheme)
             }
 
-            if (json.has("gestureBindings")) {
+            if (BackupCategory.GESTURES in categories && json.has("gestureBindings")) {
                 val gJson = json.getJSONObject("gestureBindings")
                 GestureTrigger.entries.forEach { trigger ->
                     if (gJson.has(trigger.key)) {
@@ -2214,7 +2221,14 @@ class SettingsDataStore(private val context: Context) {
             val validIds = profileIds.filter { id -> profiles.any { it.id == id } }
             if (validIds.isNotEmpty()) {
                 prefs[KEY_ACTIVE_PROFILE_STACK] = validIds.joinToString(",")
+                prefs[KEY_ACTIVE_PROFILE_ID] = validIds.first()
             }
+        }
+    }
+
+    suspend fun updateAllProfiles(newProfiles: List<Profile>) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_PROFILES_JSON] = Profile.listToJson(newProfiles)
         }
     }
 

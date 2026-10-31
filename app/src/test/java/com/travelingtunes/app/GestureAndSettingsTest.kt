@@ -169,7 +169,7 @@ class GestureAndSettingsTest {
     @Test
     fun testSettingsCategoriesNaming() {
         val submenus = com.travelingtunes.app.feature.settings.SettingsSubmenu.entries
-        assertEquals(17, submenus.size)
+        assertEquals(18, submenus.size)
         assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.PROFILES, submenus[0])
         assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.LIBRARY, submenus[1])
         assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.PLAYBACK, submenus[2])
@@ -188,7 +188,8 @@ class GestureAndSettingsTest {
         assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.ANDROID_AUTO, submenus[14])
         assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.ADVANCED_TUNING, submenus[15])
         assertEquals("Advanced Tuning", com.travelingtunes.app.feature.settings.SettingsSubmenu.ADVANCED_TUNING.title)
-        assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.ABOUT, submenus[16])
+        assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.SYSTEM_LOGGING, submenus[16])
+        assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.ABOUT, submenus[17])
 
         val standalone = submenus.filter { it.categoryGroup == null }
         assertEquals(3, standalone.size)
@@ -200,7 +201,7 @@ class GestureAndSettingsTest {
         assertEquals(4, appearanceGroup.size)
 
         val reconfigureGroup = submenus.filter { it.categoryGroup == "Reconfigure" }
-        assertEquals(10, reconfigureGroup.size)
+        assertEquals(11, reconfigureGroup.size)
         assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.SWIPE, reconfigureGroup[0])
         assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.TAP, reconfigureGroup[1])
         assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.BUTTON_ACTIONS, reconfigureGroup[2])
@@ -210,7 +211,8 @@ class GestureAndSettingsTest {
         assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.BUTTONS, reconfigureGroup[6])
         assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.ANDROID_AUTO, reconfigureGroup[7])
         assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.ADVANCED_TUNING, reconfigureGroup[8])
-        assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.ABOUT, reconfigureGroup[9])
+        assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.SYSTEM_LOGGING, reconfigureGroup[9])
+        assertEquals(com.travelingtunes.app.feature.settings.SettingsSubmenu.ABOUT, reconfigureGroup[10])
     }
 
     @Test
@@ -1229,6 +1231,66 @@ class GestureAndSettingsTest {
         assertEquals(com.travelingtunes.app.core.model.ArtColorPriority.CENTER, com.travelingtunes.app.core.model.ArtColorPriority.fromOrdinal(0))
         assertEquals(com.travelingtunes.app.core.model.ArtColorPriority.OUTER_EDGE, com.travelingtunes.app.core.model.ArtColorPriority.fromOrdinal(1))
         assertEquals(com.travelingtunes.app.core.model.ArtColorPriority.WHOLE, com.travelingtunes.app.core.model.ArtColorPriority.fromOrdinal(2))
+    }
+
+    @Test
+    fun testTitleVerticalAlignmentEnumAndDisplaySettingsDefaults() {
+        val display = com.travelingtunes.app.core.model.DisplaySettings()
+        assertEquals(com.travelingtunes.app.core.model.TitleVerticalAlignment.TITLE, display.titleVerticalAlignment)
+
+        assertEquals("Align to Title", com.travelingtunes.app.core.model.TitleVerticalAlignment.TITLE.displayName)
+        assertEquals("Top & Bottom Edges", com.travelingtunes.app.core.model.TitleVerticalAlignment.EDGES.displayName)
+
+        assertEquals(com.travelingtunes.app.core.model.TitleVerticalAlignment.TITLE, com.travelingtunes.app.core.model.TitleVerticalAlignment.fromOrdinal(0))
+        assertEquals(com.travelingtunes.app.core.model.TitleVerticalAlignment.EDGES, com.travelingtunes.app.core.model.TitleVerticalAlignment.fromOrdinal(1))
+        assertEquals(com.travelingtunes.app.core.model.TitleVerticalAlignment.TITLE, com.travelingtunes.app.core.model.TitleVerticalAlignment.fromOrdinal(99))
+    }
+
+    @Test
+    fun testEdgeButtonRadialMenuSettingDefault() {
+        val display = com.travelingtunes.app.core.model.DisplaySettings()
+        assertFalse(display.edgeButtonRadialMenu)
+
+        val updated = display.copy(edgeButtonRadialMenu = true)
+        assertTrue(updated.edgeButtonRadialMenu)
+    }
+
+    @Test
+    fun testProfileStackComputationAndDefaultReset() {
+        val allProfiles = listOf(
+            com.travelingtunes.app.core.model.Profile.DEFAULT,
+            com.travelingtunes.app.core.model.Profile.TRAVELING,
+            com.travelingtunes.app.core.model.Profile.DRIVING,
+            com.travelingtunes.app.core.model.Profile.TRANSIT,
+            com.travelingtunes.app.core.model.Profile.DOCKED,
+            com.travelingtunes.app.core.model.Profile.UNDOCKED
+        )
+
+        // 1. Toggling Default on any active stack cleanly resets stack to [DEFAULT_ID]
+        val stackWithDocked = listOf(com.travelingtunes.app.core.model.Profile.DOCKED_ID)
+        val resetStack = com.travelingtunes.app.core.model.ProfileHierarchyHelper.computeUpdatedStack(
+            com.travelingtunes.app.core.model.Profile.DEFAULT_ID,
+            stackWithDocked,
+            allProfiles
+        )
+        assertEquals(listOf(com.travelingtunes.app.core.model.Profile.DEFAULT_ID), resetStack)
+
+        // 2. Switching from Default to Docked replaces Default without keeping Default on top of Docked
+        val stackFromDefault = listOf(com.travelingtunes.app.core.model.Profile.DEFAULT_ID)
+        val dockedStack = com.travelingtunes.app.core.model.ProfileHierarchyHelper.computeUpdatedStack(
+            com.travelingtunes.app.core.model.Profile.DOCKED_ID,
+            stackFromDefault,
+            allProfiles
+        )
+        assertEquals(listOf(com.travelingtunes.app.core.model.Profile.DOCKED_ID), dockedStack)
+
+        // 3. Switching back to Default resets to [DEFAULT_ID]
+        val backToDefault = com.travelingtunes.app.core.model.ProfileHierarchyHelper.computeUpdatedStack(
+            com.travelingtunes.app.core.model.Profile.DEFAULT_ID,
+            dockedStack,
+            allProfiles
+        )
+        assertEquals(listOf(com.travelingtunes.app.core.model.Profile.DEFAULT_ID), backToDefault)
     }
 
     @Test
@@ -2293,5 +2355,107 @@ class GestureAndSettingsTest {
         assertTrue(stack.contains(Profile.UNDOCKED_ID))
         assertFalse(stack.contains(Profile.DOCKED_ID))
     }
+
+    @Test
+    fun testCalculateRadialSelectionSelection() {
+        val center = androidx.compose.ui.geometry.Offset(500f, 500f)
+        val actions = listOf(
+            com.travelingtunes.app.core.model.GestureAction.NEXT,
+            com.travelingtunes.app.core.model.GestureAction.PREVIOUS,
+            com.travelingtunes.app.core.model.GestureAction.PLAY_PAUSE
+        )
+
+        // Center release -> dead zone -> returns null
+        val deadZoneRelease = com.travelingtunes.app.feature.player.calculateRadialSelection(
+            centerOffset = center,
+            touchOffset = center,
+            actions = actions,
+            screenWidthPx = 1000f,
+            screenHeightPx = 1000f,
+            densityDp = 2.0f
+        )
+        assertNull(deadZoneRelease)
+
+        // Dragged outward -> returns valid RadialSlotItem
+        val draggedRelease = com.travelingtunes.app.feature.player.calculateRadialSelection(
+            centerOffset = center,
+            touchOffset = androidx.compose.ui.geometry.Offset(500f, 200f),
+            actions = actions,
+            screenWidthPx = 1000f,
+            screenHeightPx = 1000f,
+            densityDp = 2.0f
+        )
+        assertNotNull(draggedRelease)
+        assertEquals(0, draggedRelease?.originalIndex)
+        assertEquals(com.travelingtunes.app.core.model.GestureAction.NEXT, draggedRelease?.action)
+    }
+
+    @Test
+    fun testRadialMenuTriggersInSubmenuIncludesArtAndTitleActions() {
+        val trigger = com.travelingtunes.app.core.model.GestureTrigger.CORNER_TOP_LEFT
+        val bindings = mapOf(
+            trigger to com.travelingtunes.app.core.model.GestureBinding(
+                trigger = trigger,
+                action = com.travelingtunes.app.core.model.GestureAction.UNASSIGNED,
+                artAction = com.travelingtunes.app.core.model.GestureAction.RADIAL_MENU
+            )
+        )
+
+        val radialTriggers = bindings.filterValues {
+            it.action == com.travelingtunes.app.core.model.GestureAction.RADIAL_MENU ||
+            it.artAction == com.travelingtunes.app.core.model.GestureAction.RADIAL_MENU ||
+            it.titleAction == com.travelingtunes.app.core.model.GestureAction.RADIAL_MENU
+        }.keys.toList()
+
+        assertTrue(radialTriggers.contains(trigger))
+    }
+
+    @Test
+    fun testRadialSlotItemIndexPreservation() {
+        val actions = listOf(
+            com.travelingtunes.app.core.model.GestureAction.UNASSIGNED,
+            com.travelingtunes.app.core.model.GestureAction.NEXT,
+            com.travelingtunes.app.core.model.GestureAction.OTHER_OPTION
+        )
+        val optionKeys = listOf(null, null, "ACTION_REPEAT_SONG")
+
+        val selection = com.travelingtunes.app.feature.player.calculateRadialSelection(
+            centerOffset = androidx.compose.ui.geometry.Offset(500f, 500f),
+            touchOffset = androidx.compose.ui.geometry.Offset(500f, 800f),
+            actions = actions,
+            otherOptionKeys = optionKeys,
+            screenWidthPx = 1000f,
+            screenHeightPx = 1000f,
+            densityDp = 2.0f
+        )
+
+        assertNotNull(selection)
+        assertEquals(2, selection?.originalIndex)
+        assertEquals(com.travelingtunes.app.core.model.GestureAction.OTHER_OPTION, selection?.action)
+        assertEquals("ACTION_REPEAT_SONG", selection?.optionKey)
+    }
+
+    @Test
+    fun testCustomRadialActionsForTouchTrigger() {
+        val customActions = listOf(
+            com.travelingtunes.app.core.model.GestureAction.MENU,
+            com.travelingtunes.app.core.model.GestureAction.NEXT,
+            com.travelingtunes.app.core.model.GestureAction.PREVIOUS
+        )
+        val selection = com.travelingtunes.app.feature.player.calculateRadialSelection(
+            centerOffset = androidx.compose.ui.geometry.Offset(500f, 500f),
+            touchOffset = androidx.compose.ui.geometry.Offset(500f, 200f),
+            actions = customActions,
+            screenWidthPx = 1000f,
+            screenHeightPx = 1000f,
+            densityDp = 2.0f
+        )
+        assertNotNull(selection)
+        assertEquals(com.travelingtunes.app.core.model.GestureAction.MENU, selection?.action)
+        assertEquals(0, selection?.originalIndex)
+    }
 }
+
+
+
 

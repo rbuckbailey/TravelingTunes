@@ -27,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import com.travelingtunes.app.core.theme.menuFilterChipBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -108,8 +109,10 @@ fun ArtCropFillDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     ArtCropFillMode.entries.forEach { modeOption ->
+                        val isSelected = mode == modeOption
                         FilterChip(
-                            selected = mode == modeOption,
+                            selected = isSelected,
+                            border = menuFilterChipBorder(isSelected),
                             onClick = { mode = modeOption },
                             label = { Text(modeOption.displayName) }
                         )

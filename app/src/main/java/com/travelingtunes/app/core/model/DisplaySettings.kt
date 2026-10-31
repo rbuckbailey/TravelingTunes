@@ -12,6 +12,17 @@ enum class TitleRowType(val displayName: String) {
     ALBUM("Album")
 }
 
+enum class TitleVerticalAlignment(val displayName: String) {
+    TITLE("Align to Title"),
+    EDGES("Top & Bottom Edges");
+
+    companion object {
+        fun fromOrdinal(ordinal: Int): TitleVerticalAlignment {
+            return entries.getOrNull(ordinal) ?: TITLE
+        }
+    }
+}
+
 enum class AutoCategory(val displayName: String) {
     QUEUE("Current Queue"),
     SONGS("Songs"),
@@ -175,7 +186,10 @@ data class DisplaySettings(
     val longPressThresholdMs: Long = 280L,
     val doubleTapTimeoutMs: Long = 220L,
     val bottomButtonSpaceDp: Float = 36.0f,
+    val edgeButtonRadialMenu: Boolean = false,
+    val longPressRadialMenus: Boolean = true,
     val titleOrder: List<TitleRowType> = listOf(TitleRowType.ARTIST, TitleRowType.SONG, TitleRowType.ALBUM),
+    val titleVerticalAlignment: TitleVerticalAlignment = TitleVerticalAlignment.TITLE,
     val autoCategoryOrder: List<AutoCategory> = listOf(AutoCategory.QUEUE, AutoCategory.SONGS, AutoCategory.ALBUMS, AutoCategory.ARTISTS, AutoCategory.GENRES, AutoCategory.FOLDERS),
     val autoShowAlbumArt: Boolean = true,
     val autoAlbumStyleGrid: Boolean = true,
@@ -212,8 +226,18 @@ data class DisplaySettings(
         GestureAction.SHUFFLE_ALL_SONGS
     ),
     val autoSafeZoneRatio: Float = 0.80f,
+    val autoMapsSafeZoneRatio: Float = 0.60f,
     val autoArtPaddingMode: String = "FILL",
-    val autoAdaptiveScaling: Boolean = true
+    val autoAdaptiveScaling: Boolean = true,
+    val artCacheMode: ArtCacheMode = ArtCacheMode.BALANCED,
+    val autoPurgeArtworkCache: Boolean = true,
+    val artCacheQuotaMb: Int = 50
 ) {
     val stretchBlendSpan: Float get() = stretchBlendPoint
+}
+
+enum class ArtCacheMode(val displayName: String, val description: String) {
+    BALANCED("Balanced Hybrid", "Pre-caches active queue & purges old cache when quota is reached"),
+    BATTERY_SAVER("Battery Saver", "Aggressively pre-caches artwork to minimize CPU/battery draw"),
+    STORAGE_SAVER("Storage Saver", "Generates canvas effects on-the-fly to minimize disk usage")
 }

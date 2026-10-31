@@ -48,10 +48,24 @@ class AlbumArtCache private constructor() {
         if (playlist.isEmpty()) return
         scope.launch(Dispatchers.IO) {
             val safeIndex = currentIndex.coerceIn(0, playlist.size - 1)
-            val startIndex = (safeIndex - radius).coerceAtLeast(0)
-            val endIndex = (safeIndex + radius).coerceAtMost(playlist.size - 1)
+            val currentSong = playlist[safeIndex]
 
-            for (i in startIndex..endIndex) {
+            val targetIndices = mutableSetOf<Int>()
+            for (i in (safeIndex - radius).coerceAtLeast(0)..(safeIndex + radius).coerceAtMost(playlist.size - 1)) {
+                targetIndices.add(i)
+            }
+
+            val nextAlbumIndex = ((safeIndex + 1) until playlist.size).firstOrNull { idx ->
+                playlist[idx].albumKey != currentSong.albumKey
+            }
+            if (nextAlbumIndex != null) targetIndices.add(nextAlbumIndex)
+
+            val prevAlbumIndex = ((safeIndex - 1) downTo 0).firstOrNull { idx ->
+                playlist[idx].albumKey != currentSong.albumKey
+            }
+            if (prevAlbumIndex != null) targetIndices.add(prevAlbumIndex)
+
+            for (i in targetIndices.sorted()) {
                 val song = playlist[i]
                 if (cache.get(song.id) == null) {
                     val reqSize = if (i == safeIndex) 800 else 600

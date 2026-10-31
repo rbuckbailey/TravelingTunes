@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import com.travelingtunes.app.core.theme.menuFilterChipBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -229,6 +230,7 @@ fun NormalizationReportDialog(
                     item {
                         FilterChip(
                             selected = selectedFilter == "ALL",
+                            border = menuFilterChipBorder(selectedFilter == "ALL"),
                             onClick = { selectedFilter = "ALL" },
                             label = { Text("All (${songs.size})") }
                         )
@@ -236,6 +238,7 @@ fun NormalizationReportDialog(
                     item {
                         FilterChip(
                             selected = selectedFilter == "PEAK_LIMITED",
+                            border = menuFilterChipBorder(selectedFilter == "PEAK_LIMITED"),
                             onClick = { selectedFilter = "PEAK_LIMITED" },
                             label = { Text("Peak Limited (${peakLimitedSongs.size})") }
                         )
@@ -243,6 +246,7 @@ fun NormalizationReportDialog(
                     item {
                         FilterChip(
                             selected = selectedFilter == "HIGH_BOOST",
+                            border = menuFilterChipBorder(selectedFilter == "HIGH_BOOST"),
                             onClick = { selectedFilter = "HIGH_BOOST" },
                             label = { Text("High Boost (${highBoostSongs.size})") }
                         )
@@ -251,6 +255,7 @@ fun NormalizationReportDialog(
                         item {
                             FilterChip(
                                 selected = selectedFilter == "PENDING_STEREO",
+                                border = menuFilterChipBorder(selectedFilter == "PENDING_STEREO"),
                                 onClick = { selectedFilter = "PENDING_STEREO" },
                                 label = { Text("Pending Stereo (${pendingStereoSongs.size})") }
                             )
@@ -260,6 +265,7 @@ fun NormalizationReportDialog(
                         item {
                             FilterChip(
                                 selected = selectedFilter == "UNANALYZED",
+                                border = menuFilterChipBorder(selectedFilter == "UNANALYZED"),
                                 onClick = { selectedFilter = "UNANALYZED" },
                                 label = { Text("Unanalyzed (${unanalyzedSongs.size})") }
                             )

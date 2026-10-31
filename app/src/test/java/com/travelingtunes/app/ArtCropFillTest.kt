@@ -143,7 +143,7 @@ class ArtCropFillTest {
         org.mockito.Mockito.`when`(bundleLarge.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")).thenReturn(500)
 
         val ratioLarge = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(settings, extras = bundleLarge)
-        assertEquals(1.0f, ratioLarge, 0.001f)
+        assertEquals(0.95f, ratioLarge, 0.001f)
 
         val bundleSmall = org.mockito.Mockito.mock(android.os.Bundle::class.java)
         org.mockito.Mockito.`when`(bundleSmall.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX")).thenReturn(true)
@@ -156,7 +156,7 @@ class ArtCropFillTest {
             settings,
             panelType = AutoPanelType.FULL_LANDSCAPE
         )
-        assertEquals(1.0f, ratioLandscape, 0.001f)
+        assertEquals(0.80f, ratioLandscape, 0.001f)
 
         val ratioPortrait = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(
             settings,

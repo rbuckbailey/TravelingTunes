@@ -2,6 +2,10 @@ package com.travelingtunes.app.feature.settings
 
 import androidx.activity.compose.BackHandler
 import com.travelingtunes.app.core.model.ArtLayoutOption
+import com.travelingtunes.app.core.model.Profile
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import com.travelingtunes.app.feature.player.MonochromeEmojiIcon
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,6 +61,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import com.travelingtunes.app.core.theme.menuFilterChipBorder
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -274,7 +279,11 @@ fun GestureAssignmentScreen(
     val numEdgeRegions = displaySettings.numEdgeRegions
 
     val radialMenuTriggers = remember(gestureBindings) {
-        gestureBindings.filterValues { it.action == GestureAction.RADIAL_MENU }.keys.toList()
+        gestureBindings.filterValues {
+            it.action == GestureAction.RADIAL_MENU ||
+            it.artAction == GestureAction.RADIAL_MENU ||
+            it.titleAction == GestureAction.RADIAL_MENU
+        }.keys.toList()
     }
     val hasRadialMenuAssigned = radialMenuTriggers.isNotEmpty()
 
@@ -533,16 +542,21 @@ fun GestureSubmenuContent(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val gestureBindings by settingsDataStore.gestureBindingsFlow.collectAsState(initial = emptyMap())
+    val activeProfile by settingsDataStore.activeProfileFlow.collectAsState(initial = Profile.DEFAULT)
     val numEdgeRegions = displaySettings.numEdgeRegions
     val numArtEdgeRegions = displaySettings.numArtEdgeRegions
     val isDocked = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED
-    val isSeparate = isDocked && displaySettings.separateTouchZones && !displaySettings.adaptiveDockedArt
+    val isSeparate = displaySettings.separateTouchZones
 
     var editingRadialTrigger by remember { mutableStateOf<GestureTrigger?>(null) }
     var showAddKeyDialog by remember { mutableStateOf(false) }
 
     val radialMenuTriggers = remember(gestureBindings) {
-        gestureBindings.filterValues { it.action == GestureAction.RADIAL_MENU }.keys.toList()
+        gestureBindings.filterValues {
+            it.action == GestureAction.RADIAL_MENU ||
+            it.artAction == GestureAction.RADIAL_MENU ||
+            it.titleAction == GestureAction.RADIAL_MENU
+        }.keys.toList()
     }
 
     val unassignedKeyboardTriggers = remember(gestureBindings) {
@@ -681,6 +695,42 @@ fun GestureSubmenuContent(
         LazyColumn(
             modifier = Modifier.fillMaxSize()
         ) {
+            item(key = "active_profile_header") {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        MonochromeEmojiIcon(
+                            emoji = activeProfile.emoji,
+                            tint = MaterialTheme.colorScheme.primary,
+                            iconSize = 18.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "Editing Profile: ${activeProfile.name}",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            if (activeProfile.id != Profile.DEFAULT_ID) {
+                                Text(
+                                    text = "Unassigned actions inherit from Default",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             if (submenu == GestureSubmenu.KEYBOARD && visibleSections.isEmpty()) {
                 item(key = "empty_keyboard_message") {
                     Box(
@@ -882,6 +932,7 @@ private fun RadialMenuConfigurator(
                         RadialMenuStyle.entries.forEach { styleOption ->
                             FilterChip(
                                 selected = menuStyle == styleOption,
+                                border = menuFilterChipBorder(menuStyle == styleOption),
                                 onClick = {
                                     coroutineScope.launch {
                                         settingsDataStore.updateRadialMenuStyle(trigger.key, styleOption)
@@ -2152,6 +2203,7 @@ private fun ActionDialogItemRow(
 
                     FilterChip(
                         selected = isArt,
+                        border = menuFilterChipBorder(isArt),
                         onClick = {
                             onDismissRequest()
                             if (isOtherOption && onOpenOtherOptionPicker != null) {
@@ -2164,6 +2216,7 @@ private fun ActionDialogItemRow(
                     )
                     FilterChip(
                         selected = isTitle,
+                        border = menuFilterChipBorder(isTitle),
                         onClick = {
                             onDismissRequest()
                             if (isOtherOption && onOpenOtherOptionPicker != null) {
@@ -2177,6 +2230,7 @@ private fun ActionDialogItemRow(
                     if (!isButton) {
                         FilterChip(
                             selected = isBoth,
+                            border = menuFilterChipBorder(isBoth),
                             onClick = {
                                 onDismissRequest()
                                 if (isOtherOption && onOpenOtherOptionPicker != null) {
@@ -2193,6 +2247,7 @@ private fun ActionDialogItemRow(
                 val isSelected = binding.action == choice
                 FilterChip(
                     selected = isSelected,
+                    border = menuFilterChipBorder(isSelected),
                     onClick = {
                         onDismissRequest()
                         val targetTarget = if (isButton) com.travelingtunes.app.core.model.TouchRegionTarget.TITLE else com.travelingtunes.app.core.model.TouchRegionTarget.BOTH

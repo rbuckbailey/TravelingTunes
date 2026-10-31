@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import com.travelingtunes.app.core.media.ArtCropFillHelper
 import com.travelingtunes.app.core.media.Edge
 import com.travelingtunes.app.core.model.ColorTheme
+import com.travelingtunes.app.core.model.NormalizationMode
 import com.travelingtunes.app.core.theme.TravelingTunesTheme
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -27,10 +28,13 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -47,6 +51,7 @@ import kotlin.math.hypot
 import kotlinx.coroutines.withTimeout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -120,6 +125,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.geometry.isSpecified
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -160,6 +174,7 @@ import com.travelingtunes.app.core.model.Song
 import com.travelingtunes.app.core.model.TextAlignmentOption
 import com.travelingtunes.app.core.model.ThemeSettings
 import com.travelingtunes.app.core.model.TitleRowType
+import com.travelingtunes.app.core.model.TitleVerticalAlignment
 import com.travelingtunes.app.core.theme.BalancedTitleText
 import com.travelingtunes.app.core.theme.MondrianBackground
 import com.travelingtunes.app.core.theme.MondrianMaskedLayout
@@ -293,6 +308,8 @@ fun PlayerScreen(
     val onOpenDuplicateTrackIdentifier = navigationCallbacks.onOpenDuplicateTrackIdentifier
 
     val context = LocalContext.current
+    val effectiveSettingsDataStore = settingsDataStore ?: remember(context) { SettingsDataStore(context) }
+
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
@@ -358,22 +375,59 @@ fun PlayerScreen(
 
     val isAnyOverlayOpen = showSongPicker || showQueue || showMenu || showDownloadedArtBrowser || showGestureAssignments || showDuplicateTrackIdentifier || showProfilePicker || showRadialMenu
 
-    val allRadialConfigsFlow = remember(settingsDataStore) {
-        settingsDataStore?.getAllRadialMenuConfigsFlow()
+    val allRadialConfigsFlow = remember(effectiveSettingsDataStore) {
+        effectiveSettingsDataStore.getAllRadialMenuConfigsFlow()
     }
-    val allRadialConfigsMap by (allRadialConfigsFlow?.collectAsState(initial = emptyMap())
-        ?: remember { mutableStateOf(emptyMap()) })
+    val allRadialConfigsMap by allRadialConfigsFlow.collectAsState(initial = emptyMap())
 
-    val activeRadialConfig = activeRadialTrigger?.let { allRadialConfigsMap[it.key] }
-        ?: com.travelingtunes.app.core.model.RadialMenuConfig(
-            actions = SettingsDataStore.DEFAULT_RADIAL_ACTIONS,
-            optionKeys = emptyList(),
-            style = com.travelingtunes.app.core.model.RadialMenuStyle.FAN
+    var activeRadialConfigActions by remember { mutableStateOf<List<GestureAction>>(SettingsDataStore.DEFAULT_RADIAL_ACTIONS) }
+    var activeRadialConfigOptionKeys by remember { mutableStateOf<List<String?>>(emptyList()) }
+    var activeRadialConfigStyle by remember { mutableStateOf<com.travelingtunes.app.core.model.RadialMenuStyle>(com.travelingtunes.app.core.model.RadialMenuStyle.FAN) }
+
+    var activeRadialCustomActions by remember { mutableStateOf<List<GestureAction>?>(null) }
+    var activeRadialCustomOptionKeys by remember { mutableStateOf<List<String?>>(emptyList()) }
+
+    val openRepeatRadial: (GestureTrigger?, Offset) -> Unit = { trigger, offset ->
+        activeRadialTrigger = trigger ?: GestureTrigger.TAP_1_1
+        activeRadialTouchOffset = offset
+        activeRadialDragOffset = offset
+        activeRadialSelectedAction = null
+        activeRadialCustomActions = listOf(
+            GestureAction.OTHER_OPTION,
+            GestureAction.OTHER_OPTION,
+            GestureAction.OTHER_OPTION,
+            GestureAction.OTHER_OPTION,
+            GestureAction.OTHER_OPTION,
+            GestureAction.OTHER_OPTION
         )
+        activeRadialCustomOptionKeys = listOf(
+            "ACTION_REPEAT_OFF",
+            "ACTION_REPEAT_SONG",
+            "ACTION_REPEAT_ALBUM",
+            "ACTION_REPEAT_ARTIST",
+            "ACTION_REPEAT_GENRE",
+            "ACTION_REPEAT_FOLDER"
+        )
+        showRadialMenu = true
+    }
 
-    val activeRadialActions = activeRadialConfig.actions
-    val activeRadialOtherOptionKeys = activeRadialConfig.optionKeys
-    val activeRadialStyle = activeRadialConfig.style
+    val openShuffleRadial: (GestureTrigger?, Offset) -> Unit = { trigger, offset ->
+        activeRadialTrigger = trigger ?: GestureTrigger.TAP_1_1
+        activeRadialTouchOffset = offset
+        activeRadialDragOffset = offset
+        activeRadialSelectedAction = null
+        activeRadialCustomActions = listOf(
+            GestureAction.OTHER_OPTION,
+            GestureAction.OTHER_OPTION,
+            GestureAction.OTHER_OPTION
+        )
+        activeRadialCustomOptionKeys = listOf(
+            "ACTION_SHUFFLE_OFF",
+            "ACTION_SHUFFLE_SONGS",
+            "ACTION_SHUFFLE_ALBUMS"
+        )
+        showRadialMenu = true
+    }
 
     var showRepeatOptionsDialog by remember { mutableStateOf(false) }
     var showShuffleOptionsDialog by remember { mutableStateOf(false) }
@@ -400,14 +454,10 @@ fun PlayerScreen(
     val activeLastAuditReport by musicScanner?.lastAuditReport?.collectAsState()
         ?: remember(lastAuditReport) { mutableStateOf(lastAuditReport) }
 
-    val activeMusicFolderName by settingsDataStore?.musicFolderNameFlow?.collectAsState(initial = musicFolderName)
-        ?: remember(musicFolderName) { mutableStateOf(musicFolderName) }
-    val activeLastScanTime by settingsDataStore?.lastScanTimeFlow?.collectAsState(initial = lastScanTime)
-        ?: remember(lastScanTime) { mutableStateOf(lastScanTime) }
-    val activeMusicFolderUri by settingsDataStore?.musicFolderUriFlow?.collectAsState(initial = null)
-        ?: remember { mutableStateOf(null) }
+    val activeMusicFolderName by effectiveSettingsDataStore.musicFolderNameFlow.collectAsState(initial = musicFolderName)
+    val activeLastScanTime by effectiveSettingsDataStore.lastScanTimeFlow.collectAsState(initial = lastScanTime)
+    val activeMusicFolderUri by effectiveSettingsDataStore.musicFolderUriFlow.collectAsState(initial = null)
 
-    val effectiveSettingsDataStore = settingsDataStore ?: remember { SettingsDataStore(context) }
     val activeAutoRescanEnabled by effectiveSettingsDataStore.autoRescanFlow.collectAsState(initial = autoRescanEnabled)
     val activeIsAutoRescanWaiting by (musicScanner?.isAutoRescanWaiting ?: kotlinx.coroutines.flow.MutableStateFlow(isAutoRescanWaiting)).collectAsState()
     val activeAutoRescanStatusMessage by (musicScanner?.autoRescanStatusMessage ?: kotlinx.coroutines.flow.MutableStateFlow(autoRescanStatusMessage)).collectAsState()
@@ -713,10 +763,16 @@ fun PlayerScreen(
             if (action == GestureAction.UNASSIGNED) return true
 
             if (action == GestureAction.RADIAL_MENU) {
+                val config = allRadialConfigsMap[trigger.key]
                 activeRadialTrigger = trigger
                 activeRadialTouchOffset = touchOffset
                 activeRadialDragOffset = touchOffset
                 activeRadialSelectedAction = null
+                activeRadialCustomActions = null
+                activeRadialCustomOptionKeys = emptyList()
+                activeRadialConfigActions = config?.actions ?: SettingsDataStore.DEFAULT_RADIAL_ACTIONS
+                activeRadialConfigOptionKeys = config?.optionKeys ?: emptyList()
+                activeRadialConfigStyle = config?.style ?: com.travelingtunes.app.core.model.RadialMenuStyle.FAN
                 showRadialMenu = true
                 return true
             }
@@ -729,10 +785,19 @@ fun PlayerScreen(
             val slideDir = trigger.getSlideDirection()
 
             if (isLongPress || trigger.category == GestureCategory.LONG_PRESS) {
+                val useRadialForOptions = displaySettings.longPressRadialMenus
                 if (action == GestureAction.TOGGLE_REPEAT) {
-                    showRepeatOptionsDialog = true
+                    if (useRadialForOptions) {
+                        openRepeatRadial(trigger, touchOffset)
+                    } else {
+                        showRepeatOptionsDialog = true
+                    }
                 } else if (action == GestureAction.TOGGLE_SHUFFLE) {
-                    showShuffleOptionsDialog = true
+                    if (useRadialForOptions) {
+                        openShuffleRadial(trigger, touchOffset)
+                    } else {
+                        showShuffleOptionsDialog = true
+                    }
                 } else if (action == GestureAction.MENU) {
                     openMenu(slideDir, trigger)
                 } else if (action == GestureAction.SHOW_QUICK_START) {
@@ -815,14 +880,27 @@ fun PlayerScreen(
 
         override fun onGesturePointerUp(touchOffset: Offset) {
             if (showRadialMenu) {
-                val selectedAction = activeRadialSelectedAction
-                val selectedIndex = activeRadialSelectedIndex ?: 0
-                val selectedOptionKey = activeRadialOtherOptionKeys.getOrNull(selectedIndex)
+                val effectiveActions = activeRadialCustomActions ?: activeRadialConfigActions
+                val effectiveOptionKeys = if (activeRadialCustomActions != null) activeRadialCustomOptionKeys else activeRadialConfigOptionKeys
+                val effectiveStyle = if (activeRadialCustomActions != null) com.travelingtunes.app.core.model.RadialMenuStyle.FAN else activeRadialConfigStyle
+
+                val selectedItem = calculateRadialSelection(
+                    centerOffset = activeRadialTouchOffset,
+                    touchOffset = touchOffset,
+                    actions = effectiveActions,
+                    otherOptionKeys = effectiveOptionKeys,
+                    menuStyle = effectiveStyle,
+                    screenWidthPx = screenWidthPx,
+                    screenHeightPx = screenHeightPx,
+                    densityDp = density.density
+                )
+
                 showRadialMenu = false
-                if (selectedAction != null) {
+
+                if (selectedItem != null) {
                     val trig = activeRadialTrigger ?: GestureTrigger.TAP_1_1
                     handleGestureAction(
-                        action = selectedAction,
+                        action = selectedItem.action,
                         trigger = trig,
                         playbackManager = playbackManager,
                         musicScanner = musicScanner,
@@ -841,10 +919,12 @@ fun PlayerScreen(
                         onOpenDownloadedArtBrowser = { showDownloadedArtBrowser = true; onOpenDownloadedArtBrowser() },
                         settingsDataStore = effectiveSettingsDataStore,
                         gestureBindings = gestureBindings,
-                        radialSlotIndex = selectedIndex,
-                        overrideOtherOptionKey = selectedOptionKey
+                        radialSlotIndex = selectedItem.originalIndex,
+                        overrideOtherOptionKey = selectedItem.optionKey
                     )
                 }
+                activeRadialCustomActions = null
+                activeRadialCustomOptionKeys = emptyList()
             }
         }
 
@@ -1173,13 +1253,23 @@ fun PlayerScreen(
             val activeBottomTriggers = GestureTrigger.getActiveBottomTriggers(displaySettings.numEdgeRegions)
 
             val isPageSongDownloadedArt = musicScanner?.albumArtDownloader?.isDownloadedArtwork(pageSong) == true
-            val hasTopButtons = activeTopTriggers.any {
-                val act = resolveGestureBinding(it, gestureBindings).action
-                act != GestureAction.UNASSIGNED && !(act == GestureAction.DELETE_DOWNLOADED_ART && !isPageSongDownloadedArt)
+            val hasTopButtons = activeTopTriggers.any { trigger ->
+                val binding = resolveGestureBinding(trigger, gestureBindings)
+                val act = binding.action
+                val titleAct = binding.titleAction
+                val artAct = binding.artAction
+                (act != GestureAction.UNASSIGNED && !(act == GestureAction.DELETE_DOWNLOADED_ART && !isPageSongDownloadedArt)) ||
+                (titleAct != GestureAction.UNASSIGNED && !(titleAct == GestureAction.DELETE_DOWNLOADED_ART && !isPageSongDownloadedArt)) ||
+                (artAct != GestureAction.UNASSIGNED && !(artAct == GestureAction.DELETE_DOWNLOADED_ART && !isPageSongDownloadedArt))
             }
-            val hasBottomButtons = activeBottomTriggers.any {
-                val act = resolveGestureBinding(it, gestureBindings).action
-                act != GestureAction.UNASSIGNED && !(act == GestureAction.DELETE_DOWNLOADED_ART && !isPageSongDownloadedArt)
+            val hasBottomButtons = activeBottomTriggers.any { trigger ->
+                val binding = resolveGestureBinding(trigger, gestureBindings)
+                val act = binding.action
+                val titleAct = binding.titleAction
+                val artAct = binding.artAction
+                (act != GestureAction.UNASSIGNED && !(act == GestureAction.DELETE_DOWNLOADED_ART && !isPageSongDownloadedArt)) ||
+                (titleAct != GestureAction.UNASSIGNED && !(titleAct == GestureAction.DELETE_DOWNLOADED_ART && !isPageSongDownloadedArt)) ||
+                (artAct != GestureAction.UNASSIGNED && !(artAct == GestureAction.DELETE_DOWNLOADED_ART && !isPageSongDownloadedArt))
             }
 
             PlayerPageContent(
@@ -1204,11 +1294,26 @@ fun PlayerScreen(
                 onOpenQuickStart = onOpenQuickStart,
                 onShowRepeatOptions = { showRepeatOptionsDialog = true },
                 onShowShuffleOptions = { showShuffleOptionsDialog = true },
+                onShowRepeatRadial = { offset -> openRepeatRadial(null, offset) },
+                onShowShuffleRadial = { offset -> openShuffleRadial(null, offset) },
                 onOpenProfilePicker = { showProfilePicker = true },
                 onOpenShareTunes = { showShareTunesDialog = true },
                 onOpenEditTagsChoice = { showEditTagsChoiceDialog = true },
                 onOpenAlbumCrossfeed = { showAlbumCrossfeedDialog = true },
                 onOpenDownloadedArtBrowser = { showDownloadedArtBrowser = true; onOpenDownloadedArtBrowser() },
+                onOpenRadialMenu = { trig: GestureTrigger, offset: Offset ->
+                    val config = allRadialConfigsMap[trig.key]
+                    activeRadialTrigger = trig
+                    activeRadialTouchOffset = offset
+                    activeRadialDragOffset = offset
+                    activeRadialSelectedAction = null
+                    activeRadialCustomActions = null
+                    activeRadialCustomOptionKeys = emptyList()
+                    activeRadialConfigActions = config?.actions ?: SettingsDataStore.DEFAULT_RADIAL_ACTIONS
+                    activeRadialConfigOptionKeys = config?.optionKeys ?: emptyList()
+                    activeRadialConfigStyle = config?.style ?: com.travelingtunes.app.core.model.RadialMenuStyle.FAN
+                    showRadialMenu = true
+                },
                 settingsDataStore = effectiveSettingsDataStore
             )
         }
@@ -1221,13 +1326,23 @@ fun PlayerScreen(
             val activeTopTriggersAdj = GestureTrigger.getActiveTopTriggers(displaySettings.numEdgeRegions)
             val activeBottomTriggersAdj = GestureTrigger.getActiveBottomTriggers(displaySettings.numEdgeRegions)
             val isAdjDownloadedArt = musicScanner?.albumArtDownloader?.isDownloadedArtwork(adjacentSong) == true
-            val hasTopBtns = activeTopTriggersAdj.any {
-                val act = resolveGestureBinding(it, gestureBindings).action
-                act != GestureAction.UNASSIGNED && !(act == GestureAction.DELETE_DOWNLOADED_ART && !isAdjDownloadedArt)
+            val hasTopBtns = activeTopTriggersAdj.any { trigger ->
+                val binding = resolveGestureBinding(trigger, gestureBindings)
+                val act = binding.action
+                val titleAct = binding.titleAction
+                val artAct = binding.artAction
+                (act != GestureAction.UNASSIGNED && !(act == GestureAction.DELETE_DOWNLOADED_ART && !isAdjDownloadedArt)) ||
+                (titleAct != GestureAction.UNASSIGNED && !(titleAct == GestureAction.DELETE_DOWNLOADED_ART && !isAdjDownloadedArt)) ||
+                (artAct != GestureAction.UNASSIGNED && !(artAct == GestureAction.DELETE_DOWNLOADED_ART && !isAdjDownloadedArt))
             }
-            val hasBottomBtns = activeBottomTriggersAdj.any {
-                val act = resolveGestureBinding(it, gestureBindings).action
-                act != GestureAction.UNASSIGNED && !(act == GestureAction.DELETE_DOWNLOADED_ART && !isAdjDownloadedArt)
+            val hasBottomBtns = activeBottomTriggersAdj.any { trigger ->
+                val binding = resolveGestureBinding(trigger, gestureBindings)
+                val act = binding.action
+                val titleAct = binding.titleAction
+                val artAct = binding.artAction
+                (act != GestureAction.UNASSIGNED && !(act == GestureAction.DELETE_DOWNLOADED_ART && !isAdjDownloadedArt)) ||
+                (titleAct != GestureAction.UNASSIGNED && !(titleAct == GestureAction.DELETE_DOWNLOADED_ART && !isAdjDownloadedArt)) ||
+                (artAct != GestureAction.UNASSIGNED && !(artAct == GestureAction.DELETE_DOWNLOADED_ART && !isAdjDownloadedArt))
             }
 
             Box(
@@ -1385,6 +1500,8 @@ fun PlayerScreen(
                     onOpenQuickStart = onOpenQuickStart,
                     onShowRepeatOptions = { showRepeatOptionsDialog = true },
                     onShowShuffleOptions = { showShuffleOptionsDialog = true },
+                    onShowRepeatRadial = { offset -> openRepeatRadial(null, offset) },
+                    onShowShuffleRadial = { offset -> openShuffleRadial(null, offset) },
                     onOpenProfilePicker = { showProfilePicker = true },
                     onOpenShareTunes = { showShareTunesDialog = true },
                     onOpenEditTagsChoice = { showEditTagsChoiceDialog = true },
@@ -1408,7 +1525,7 @@ fun PlayerScreen(
             musicDatabase = musicDatabase,
             playbackManager = playbackManager,
             musicScanner = musicScanner,
-            settingsDataStore = settingsDataStore,
+            settingsDataStore = effectiveSettingsDataStore,
             onDismiss = { showSongPicker = false }
         )
 
@@ -1428,7 +1545,7 @@ fun PlayerScreen(
         val isEmbeddingCddb by (musicScanner?.isEmbeddingCddb ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsState()
         val cddbEmbeddingStatus by (musicScanner?.cddbStatusMessage ?: kotlinx.coroutines.flow.MutableStateFlow(null)).collectAsState()
 
-        val normalizationMode by (settingsDataStore?.normalizationModeFlow ?: kotlinx.coroutines.flow.flowOf(com.travelingtunes.app.core.model.NormalizationMode.ALBUM)).collectAsState(initial = com.travelingtunes.app.core.model.NormalizationMode.ALBUM)
+        val normalizationMode by effectiveSettingsDataStore.normalizationModeFlow.collectAsState(initial = com.travelingtunes.app.core.model.NormalizationMode.ALBUM)
         val isAnalyzingVolume by (musicScanner?.isAnalyzingVolume ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsState()
         val volumeAnalysisStatusMessage by (musicScanner?.volumeAnalysisStatusMessage ?: kotlinx.coroutines.flow.MutableStateFlow(null)).collectAsState()
 
@@ -1440,7 +1557,7 @@ fun PlayerScreen(
             onDismiss = { showMenu = false }
         ) {
             SettingsScreen(
-                settingsDataStore = settingsDataStore ?: SettingsDataStore(context),
+                settingsDataStore = effectiveSettingsDataStore,
                 displaySettings = displaySettings,
                 themeSettings = themeSettings,
                 musicDatabase = musicDatabase,
@@ -1464,12 +1581,12 @@ fun PlayerScreen(
                 normalizationMode = normalizationMode,
                 isAnalyzingVolume = isAnalyzingVolume,
                 volumeAnalysisStatusMessage = volumeAnalysisStatusMessage,
-                onSelectNormalizationMode = { mode ->
+                onSelectNormalizationMode = { mode: NormalizationMode ->
                     coroutineScope.launch {
                         effectiveSettingsDataStore.setNormalizationMode(mode)
                     }
                 },
-                onAnalyzeVolumeLevels = { force ->
+                onAnalyzeVolumeLevels = { force: Boolean ->
                     coroutineScope.launch {
                         musicScanner?.analyzeLibraryVolumeLevels(forceRescan = force)
                     }
@@ -1477,7 +1594,7 @@ fun PlayerScreen(
                 onCancelAnalyzeVolumeLevels = {
                     musicScanner?.cancelVolumeAnalysis()
                 },
-                onToggleAutoRescan = { enabled ->
+                onToggleAutoRescan = { enabled: Boolean ->
                     coroutineScope.launch {
                         effectiveSettingsDataStore.setAutoRescan(enabled)
                     }
@@ -1617,13 +1734,17 @@ fun PlayerScreen(
         }
 
         // 12. Radial Menu Overlay
+        val effectiveRadialActions = activeRadialCustomActions ?: activeRadialConfigActions
+        val effectiveRadialOptionKeys = if (activeRadialCustomActions != null) activeRadialCustomOptionKeys else activeRadialConfigOptionKeys
+        val effectiveRadialStyle = if (activeRadialCustomActions != null) com.travelingtunes.app.core.model.RadialMenuStyle.FAN else activeRadialConfigStyle
+
         if (showRadialMenu && activeRadialTrigger != null) {
             RadialMenuOverlay(
                 centerOffset = activeRadialTouchOffset,
-                actions = activeRadialActions,
-                otherOptionKeys = activeRadialOtherOptionKeys,
+                actions = effectiveRadialActions,
+                otherOptionKeys = effectiveRadialOptionKeys,
                 dragOffset = activeRadialDragOffset,
-                menuStyle = activeRadialStyle,
+                menuStyle = effectiveRadialStyle,
                 repeatMode = repeatMode,
                 shuffleMode = shuffleMode,
                 isPlaying = isPlaying,
@@ -1633,11 +1754,10 @@ fun PlayerScreen(
                 onSelectedIndexChanged = { idx ->
                     activeRadialSelectedIndex = idx
                 },
-                onSelectAction = { selectedRadialAction ->
+                onSelectAction = { selectedRadialAction, selIndex, optKey ->
                     showRadialMenu = false
                     val trig = activeRadialTrigger ?: GestureTrigger.TAP_1_1
-                    val selectedIndex = activeRadialSelectedIndex ?: 0
-                    val selectedOptionKey = activeRadialOtherOptionKeys.getOrNull(selectedIndex)
+                    val selectedOptionKey = optKey ?: effectiveRadialOptionKeys.getOrNull(selIndex)
                     handleGestureAction(
                         action = selectedRadialAction,
                         trigger = trig,
@@ -1658,12 +1778,16 @@ fun PlayerScreen(
                         onOpenDownloadedArtBrowser = { showDownloadedArtBrowser = true; onOpenDownloadedArtBrowser() },
                         settingsDataStore = effectiveSettingsDataStore,
                         gestureBindings = gestureBindings,
-                        radialSlotIndex = selectedIndex,
+                        radialSlotIndex = selIndex,
                         overrideOtherOptionKey = selectedOptionKey
                     )
+                    activeRadialCustomActions = null
+                    activeRadialCustomOptionKeys = emptyList()
                 },
                 onDismiss = {
                     showRadialMenu = false
+                    activeRadialCustomActions = null
+                    activeRadialCustomOptionKeys = emptyList()
                 }
             )
         }
@@ -1859,11 +1983,14 @@ private fun TitleAndButtonsContainer(
     onOpenQuickStart: () -> Unit,
     onShowRepeatOptions: () -> Unit,
     onShowShuffleOptions: () -> Unit,
+    onShowRepeatRadial: ((Offset) -> Unit)? = null,
+    onShowShuffleRadial: ((Offset) -> Unit)? = null,
     onOpenProfilePicker: () -> Unit = {},
     onOpenShareTunes: (() -> Unit)? = null,
     onOpenEditTagsChoice: (() -> Unit)? = null,
     onOpenAlbumCrossfeed: (() -> Unit)? = null,
     onOpenDownloadedArtBrowser: (() -> Unit)? = null,
+    onOpenRadialMenu: ((GestureTrigger, Offset) -> Unit)? = null,
     dockAdjacentEdge: DockAdjacentEdge? = null,
     settingsDataStore: SettingsDataStore? = null,
     modifier: Modifier = Modifier
@@ -1889,30 +2016,35 @@ private fun TitleAndButtonsContainer(
                 hasBottomButtons = hasBottomButtons,
                 dockAdjacentEdge = dockAdjacentEdge
             )
-            ScreenRegionIconsOverlay(
-                gestureBindings = gestureBindings,
-                playbackManager = playbackManager,
-                musicScanner = musicScanner,
-                musicDatabase = musicDatabase,
-                repeatMode = repeatMode,
-                shuffleMode = shuffleMode,
-                isPlaying = isPlaying,
-                onOpenSongPicker = onOpenSongPicker,
-                onOpenQueue = onOpenQueue,
-                onOpenSettings = onOpenSettings,
-                onOpenQuickStart = onOpenQuickStart,
-                onShowRepeatOptions = onShowRepeatOptions,
-                onShowShuffleOptions = onShowShuffleOptions,
-                onOpenProfilePicker = onOpenProfilePicker,
-                onOpenShareTunes = onOpenShareTunes,
-                onOpenEditTagsChoice = onOpenEditTagsChoice,
-                onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
-                onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
-                numEdgeRegions = displaySettings.numEdgeRegions,
-                dockAdjacentEdge = dockAdjacentEdge,
-                displaySettings = displaySettings,
-                settingsDataStore = effectiveSettingsDataStore
-            )
+            if (dockAdjacentEdge == null) {
+                ScreenRegionIconsOverlay(
+                    gestureBindings = gestureBindings,
+                    playbackManager = playbackManager,
+                    musicScanner = musicScanner,
+                    musicDatabase = musicDatabase,
+                    repeatMode = repeatMode,
+                    shuffleMode = shuffleMode,
+                    isPlaying = isPlaying,
+                    onOpenSongPicker = onOpenSongPicker,
+                    onOpenQueue = onOpenQueue,
+                    onOpenSettings = onOpenSettings,
+                    onOpenQuickStart = onOpenQuickStart,
+                    onShowRepeatOptions = onShowRepeatOptions,
+                    onShowShuffleOptions = onShowShuffleOptions,
+                    onShowRepeatRadial = onShowRepeatRadial,
+                    onShowShuffleRadial = onShowShuffleRadial,
+                    onOpenProfilePicker = onOpenProfilePicker,
+                    onOpenShareTunes = onOpenShareTunes,
+                    onOpenEditTagsChoice = onOpenEditTagsChoice,
+                    onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                    onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
+                    onOpenRadialMenu = onOpenRadialMenu,
+                    numEdgeRegions = displaySettings.numEdgeRegions,
+                    dockAdjacentEdge = dockAdjacentEdge,
+                    displaySettings = displaySettings,
+                    settingsDataStore = effectiveSettingsDataStore
+                )
+            }
         }
     }
 }
@@ -2026,11 +2158,14 @@ fun PlayerPageContent(
     onOpenQuickStart: () -> Unit,
     onShowRepeatOptions: () -> Unit,
     onShowShuffleOptions: () -> Unit,
+    onShowRepeatRadial: ((Offset) -> Unit)? = null,
+    onShowShuffleRadial: ((Offset) -> Unit)? = null,
     onOpenProfilePicker: () -> Unit = {},
     onOpenShareTunes: (() -> Unit)? = null,
     onOpenEditTagsChoice: (() -> Unit)? = null,
     onOpenAlbumCrossfeed: (() -> Unit)? = null,
     onOpenDownloadedArtBrowser: (() -> Unit)? = null,
+    onOpenRadialMenu: ((GestureTrigger, Offset) -> Unit)? = null,
     settingsDataStore: SettingsDataStore? = null
 ) {
     val contextPage = LocalContext.current
@@ -2126,17 +2261,19 @@ fun PlayerPageContent(
                 onOpenQuickStart = onOpenQuickStart,
                 onShowRepeatOptions = onShowRepeatOptions,
                 onShowShuffleOptions = onShowShuffleOptions,
+                onShowRepeatRadial = onShowRepeatRadial,
+                onShowShuffleRadial = onShowShuffleRadial,
                 onOpenProfilePicker = onOpenProfilePicker,
                 onOpenShareTunes = onOpenShareTunes,
                 onOpenEditTagsChoice = onOpenEditTagsChoice,
                 onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
                 onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
+                onOpenRadialMenu = onOpenRadialMenu,
                 dockAdjacentEdge = dockEdge,
                 modifier = mod
             )
         }
 
-        val isSeparateTouchZones = isDocked && displaySettings.separateTouchZones
         val albumArtContainer: @Composable (Modifier) -> Unit = { mod ->
             Box(modifier = mod) {
                 PlayerAlbumArtBackground(
@@ -2145,33 +2282,6 @@ fun PlayerPageContent(
                     themeSettings = themeSettings,
                     modifier = Modifier.fillMaxSize()
                 )
-                if (isSeparateTouchZones) {
-                    ScreenRegionIconsOverlay(
-                        gestureBindings = gestureBindings,
-                        playbackManager = playbackManager,
-                        musicScanner = musicScanner,
-                        musicDatabase = musicDatabase,
-                        repeatMode = repeatMode,
-                        shuffleMode = shuffleMode,
-                        isPlaying = isPlaying,
-                        onOpenSongPicker = onOpenSongPicker,
-                        onOpenQueue = onOpenQueue,
-                        onOpenSettings = onOpenSettings,
-                        onOpenQuickStart = onOpenQuickStart,
-                        onShowRepeatOptions = onShowRepeatOptions,
-                        onShowShuffleOptions = onShowShuffleOptions,
-                        onOpenProfilePicker = onOpenProfilePicker,
-                        onOpenShareTunes = onOpenShareTunes,
-                        onOpenEditTagsChoice = onOpenEditTagsChoice,
-                        onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
-                        onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
-                        numEdgeRegions = displaySettings.numArtEdgeRegions,
-                        useArtBindings = true,
-                        dockAdjacentEdge = dockEdge,
-                        displaySettings = displaySettings,
-                        settingsDataStore = effectiveSettingsDataStore
-                    )
-                }
             }
         }
 
@@ -2370,6 +2480,43 @@ fun PlayerPageContent(
                 }
             }
         }
+        Box(modifier = Modifier.fillMaxSize()) {
+            ScreenRegionIconsOverlay(
+                gestureBindings = gestureBindings,
+                playbackManager = playbackManager,
+                musicScanner = musicScanner,
+                musicDatabase = musicDatabase,
+                repeatMode = repeatMode,
+                shuffleMode = shuffleMode,
+                isPlaying = isPlaying,
+                onOpenSongPicker = onOpenSongPicker,
+                onOpenQueue = onOpenQueue,
+                onOpenSettings = onOpenSettings,
+                onOpenQuickStart = onOpenQuickStart,
+                onShowRepeatOptions = onShowRepeatOptions,
+                onShowShuffleOptions = onShowShuffleOptions,
+                onShowRepeatRadial = onShowRepeatRadial,
+                onShowShuffleRadial = onShowShuffleRadial,
+                onOpenProfilePicker = onOpenProfilePicker,
+                onOpenShareTunes = onOpenShareTunes,
+                onOpenEditTagsChoice = onOpenEditTagsChoice,
+                onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
+                onOpenRadialMenu = onOpenRadialMenu,
+                numEdgeRegions = displaySettings.numEdgeRegions,
+                isDocked = true,
+                separateTouchZones = displaySettings.separateTouchZones,
+                dockAdjacentEdge = dockEdge,
+                artAspect = artAspect,
+                screenWidthDp = screenWidthDp,
+                screenHeightPx = screenHeightDp,
+                isLandscape = isLandscape,
+                artFractionX = artFractionX,
+                artFractionY = artFractionY,
+                displaySettings = displaySettings,
+                settingsDataStore = effectiveSettingsDataStore
+            )
+        }
     } else {
         Box(modifier = Modifier.fillMaxSize()) {
             PlayerAlbumArtBackground(
@@ -2400,7 +2547,14 @@ fun PlayerPageContent(
                 onOpenQuickStart = onOpenQuickStart,
                 onShowRepeatOptions = onShowRepeatOptions,
                 onShowShuffleOptions = onShowShuffleOptions,
+                onShowRepeatRadial = onShowRepeatRadial,
+                onShowShuffleRadial = onShowShuffleRadial,
                 onOpenProfilePicker = onOpenProfilePicker,
+                onOpenShareTunes = onOpenShareTunes,
+                onOpenEditTagsChoice = onOpenEditTagsChoice,
+                onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
+                onOpenRadialMenu = onOpenRadialMenu,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -2427,20 +2581,31 @@ fun SongLabelsLayout(
 
     val configuredBottomSpace = displaySettings.bottomButtonSpaceDp.dp
 
-    val baseTopPadding = if (isLandscape) {
-        if (hasTopButtons) 36.dp else 12.dp
-    } else {
-        if (hasTopButtons) 64.dp else 20.dp
+    val activeSlots = com.travelingtunes.app.core.model.GestureTrigger.getActiveRegionSlots(displaySettings.numEdgeRegions)
+    val numSlots = activeSlots.size
+    val iconBoxSize = when {
+        numSlots > 5 -> 48.dp
+        numSlots > 3 -> 60.dp
+        else -> 72.dp
     }
 
-    val baseBottomPadding = if (isLandscape) {
-        if (hasBottomButtons) configuredBottomSpace.coerceAtMost(36.dp) else 12.dp
+    val topButtonHeight = 16.dp + iconBoxSize + 8.dp
+    val bottomButtonHeight = maxOf(16.dp, configuredBottomSpace) + iconBoxSize + 8.dp
+
+    val baseTopPadding = if (hasTopButtons) {
+        topButtonHeight
     } else {
-        if (hasBottomButtons) configuredBottomSpace else 20.dp
+        if (isLandscape) 12.dp else 20.dp
     }
 
-    val topPadding = if (dockAdjacentEdge == DockAdjacentEdge.TOP) 12.dp else baseTopPadding
-    val bottomPadding = if (dockAdjacentEdge == DockAdjacentEdge.BOTTOM) 12.dp else baseBottomPadding
+    val baseBottomPadding = if (hasBottomButtons) {
+        bottomButtonHeight
+    } else {
+        if (isLandscape) configuredBottomSpace.coerceAtMost(36.dp) else maxOf(configuredBottomSpace, 20.dp)
+    }
+
+    val topPadding = if (hasTopButtons) topButtonHeight else if (dockAdjacentEdge == DockAdjacentEdge.TOP) 12.dp else baseTopPadding
+    val bottomPadding = if (hasBottomButtons) bottomButtonHeight else if (dockAdjacentEdge == DockAdjacentEdge.BOTTOM) 12.dp else baseBottomPadding
     val startPadding = if (dockAdjacentEdge == DockAdjacentEdge.LEFT) 12.dp else 20.dp
     val endPadding = if (dockAdjacentEdge == DockAdjacentEdge.RIGHT) 12.dp else 20.dp
 
@@ -2459,6 +2624,7 @@ fun SongLabelsLayout(
 
     PriorityTitlesLayout(
         titleOrder = displaySettings.titleOrder,
+        verticalAlignment = displaySettings.titleVerticalAlignment,
         artistContent = {
             BalancedTitleText(
                 text = currentSong?.artist ?: "Traveling Tunes",
@@ -2563,6 +2729,7 @@ fun SongLabelsLayout(
 @Composable
 private fun PriorityTitlesLayout(
     titleOrder: List<TitleRowType>,
+    verticalAlignment: TitleVerticalAlignment = TitleVerticalAlignment.TITLE,
     artistContent: @Composable () -> Unit,
     songTitleContent: @Composable () -> Unit,
     albumContent: @Composable () -> Unit,
@@ -2604,18 +2771,46 @@ private fun PriorityTitlesLayout(
         val placeables = listOfNotNull(topPlaceable, middlePlaceable, bottomPlaceable)
 
         val totalHeight = constraints.maxHeight
-        val totalContentHeight = placeables.sumOf { it.height }
-        val availableSlack = (totalHeight - totalContentHeight).coerceAtLeast(0)
 
-        val gap = (availableSlack / 4).coerceIn(0, (12 * density).toInt())
-        val totalBlockHeight = totalContentHeight + (placeables.size - 1).coerceAtLeast(0) * gap
-        val startY = ((totalHeight - totalBlockHeight) / 2).coerceAtLeast(0)
+        if (verticalAlignment == TitleVerticalAlignment.EDGES) {
+            layout(constraints.maxWidth, totalHeight) {
+                if (placeables.size == 3) {
+                    val topP = placeables[0]
+                    val middleP = placeables[1]
+                    val bottomP = placeables[2]
 
-        layout(constraints.maxWidth, totalHeight) {
-            var currentY = startY
-            for (p in placeables) {
-                p.placeRelative(0, currentY)
-                currentY += p.height + gap
+                    topP.placeRelative(0, 0)
+
+                    val bottomY = (totalHeight - bottomP.height).coerceAtLeast(0)
+                    bottomP.placeRelative(0, bottomY)
+
+                    val spaceBetweenTopAndBottom = (bottomY - topP.height).coerceAtLeast(0)
+                    val middleY = topP.height + (spaceBetweenTopAndBottom - middleP.height) / 2
+                    middleP.placeRelative(0, middleY.coerceAtLeast(0))
+                } else if (placeables.size == 2) {
+                    val topP = placeables[0]
+                    val bottomP = placeables[1]
+
+                    topP.placeRelative(0, 0)
+                    bottomP.placeRelative(0, (totalHeight - bottomP.height).coerceAtLeast(0))
+                } else if (placeables.size == 1) {
+                    placeables[0].placeRelative(0, 0)
+                }
+            }
+        } else {
+            val totalContentHeight = placeables.sumOf { it.height }
+            val availableSlack = (totalHeight - totalContentHeight).coerceAtLeast(0)
+
+            val gap = (availableSlack / 4).coerceIn(0, (12 * density).toInt())
+            val totalBlockHeight = totalContentHeight + (placeables.size - 1).coerceAtLeast(0) * gap
+            val startY = ((totalHeight - totalBlockHeight) / 2).coerceAtLeast(0)
+
+            layout(constraints.maxWidth, totalHeight) {
+                var currentY = startY
+                for (p in placeables) {
+                    p.placeRelative(0, currentY)
+                    currentY += p.height + gap
+                }
             }
         }
     }
@@ -3921,6 +4116,7 @@ fun ProgressHudOverlay(
 private fun handleGestureAction(
     action: GestureAction,
     trigger: GestureTrigger? = null,
+    touchOffset: Offset = Offset.Unspecified,
     playbackManager: PlaybackManager,
     musicScanner: MusicScanner? = null,
     musicDatabase: MusicDatabase? = null,
@@ -3937,6 +4133,7 @@ private fun handleGestureAction(
     onOpenEditTagsChoice: (() -> Unit)? = null,
     onOpenAlbumCrossfeed: (() -> Unit)? = null,
     onOpenDownloadedArtBrowser: (() -> Unit)? = null,
+    onOpenRadialMenu: ((GestureTrigger, Offset) -> Unit)? = null,
     settingsDataStore: SettingsDataStore? = null,
     gestureBindings: Map<GestureTrigger, GestureBinding>? = null,
     radialSlotIndex: Int? = null,
@@ -4045,15 +4242,16 @@ private fun handleGestureAction(
             if (settingsDataStore != null && coroutineScope != null) {
                 val trig = trigger ?: GestureTrigger.TAP_1_1
                 val binding = gestureBindings?.get(trig)
-                val targetKey = overrideOtherOptionKey
-                    ?: if (binding?.artAction == GestureAction.OTHER_OPTION) binding.artOtherOptionKey
-                    else if (binding?.titleAction == GestureAction.OTHER_OPTION) binding.titleOtherOptionKey
-                    else binding?.otherOptionKey
 
                 coroutineScope.launch {
-                    val effectiveKey = targetKey ?: run {
-                        val slotIndex = radialSlotIndex ?: 0
-                        settingsDataStore.getRadialOtherOptionFlow(trig.key, slotIndex).first()
+                    val effectiveKey = if (radialSlotIndex != null) {
+                        overrideOtherOptionKey
+                            ?: settingsDataStore.getRadialOtherOptionFlow(trig.key, radialSlotIndex).first()
+                    } else {
+                        overrideOtherOptionKey
+                            ?: if (binding?.artAction == GestureAction.OTHER_OPTION) binding.artOtherOptionKey
+                            else if (binding?.titleAction == GestureAction.OTHER_OPTION) binding.titleOtherOptionKey
+                            else binding?.otherOptionKey
                     }
 
                     if (!effectiveKey.isNullOrBlank()) {
@@ -4124,6 +4322,15 @@ private fun handleGestureAction(
                                     "ACTION_ALBUM_CROSSFEED", "com.travelingtunes.app.ACTION_ALBUM_CROSSFEED" -> {
                                         onOpenAlbumCrossfeed?.invoke()
                                     }
+                                    "ACTION_REPEAT_OFF" -> playbackManager.setRepeatMode(RepeatMode.OFF)
+                                    "ACTION_REPEAT_SONG" -> playbackManager.setRepeatMode(RepeatMode.SONG)
+                                    "ACTION_REPEAT_ALBUM" -> playbackManager.setRepeatMode(RepeatMode.ALBUM)
+                                    "ACTION_REPEAT_ARTIST" -> playbackManager.setRepeatMode(RepeatMode.ARTIST)
+                                    "ACTION_REPEAT_GENRE" -> playbackManager.setRepeatMode(RepeatMode.GENRE)
+                                    "ACTION_REPEAT_FOLDER" -> playbackManager.setRepeatMode(RepeatMode.FOLDER)
+                                    "ACTION_SHUFFLE_OFF" -> playbackManager.setShuffleMode(ShuffleMode.OFF)
+                                    "ACTION_SHUFFLE_SONGS" -> playbackManager.setShuffleMode(ShuffleMode.SONGS)
+                                    "ACTION_SHUFFLE_ALBUMS" -> playbackManager.setShuffleMode(ShuffleMode.ALBUMS)
                                     "ACTION_SONG_PICKER" -> onOpenSongPicker(direction)
                                     "ACTION_SHOW_QUEUE" -> onOpenQueue(direction)
                                     "ACTION_SELECT_ALBUM_VIEW" -> {
@@ -4172,7 +4379,12 @@ private fun handleGestureAction(
                 }
             }
         }
-        GestureAction.RADIAL_MENU -> {}
+        GestureAction.RADIAL_MENU -> {
+            if (trigger != null && onOpenRadialMenu != null) {
+                val center = touchOffset.takeIf { it.isSpecified } ?: Offset(0f, 0f)
+                onOpenRadialMenu(trigger, center)
+            }
+        }
         GestureAction.UNASSIGNED -> {}
     }
 }
@@ -4422,14 +4634,25 @@ fun ScreenRegionIconsOverlay(
     onOpenQuickStart: () -> Unit,
     onShowRepeatOptions: () -> Unit,
     onShowShuffleOptions: () -> Unit,
+    onShowRepeatRadial: ((Offset) -> Unit)? = null,
+    onShowShuffleRadial: ((Offset) -> Unit)? = null,
     onOpenProfilePicker: () -> Unit = {},
     onEditTags: ((List<Song>) -> Unit)? = null,
     onOpenShareTunes: (() -> Unit)? = null,
     onOpenEditTagsChoice: (() -> Unit)? = null,
     onOpenAlbumCrossfeed: (() -> Unit)? = null,
     onOpenDownloadedArtBrowser: (() -> Unit)? = null,
+    onOpenRadialMenu: ((GestureTrigger, Offset) -> Unit)? = null,
     numEdgeRegions: Int = 3,
     useArtBindings: Boolean = false,
+    isDocked: Boolean = false,
+    separateTouchZones: Boolean = false,
+    artAspect: Float = 1.0f,
+    screenWidthDp: Float = 0f,
+    screenHeightPx: Float = 0f,
+    isLandscape: Boolean = false,
+    artFractionX: Float = 0.45f,
+    artFractionY: Float = 0.45f,
     dockAdjacentEdge: DockAdjacentEdge? = null,
     displaySettings: DisplaySettings? = null,
     settingsDataStore: SettingsDataStore? = null,
@@ -4443,15 +4666,6 @@ fun ScreenRegionIconsOverlay(
     }
     val coroutineScope = rememberCoroutineScope()
 
-    val activeSlotIndices = GestureTrigger.getActiveRegionSlots(numEdgeRegions)
-    val n = activeSlotIndices.size
-
-    val iconBoxSize = when {
-        n > 5 -> 48.dp
-        n > 3 -> 60.dp
-        else -> 72.dp
-    }
-
     val isVolumeEdgeBar = displaySettings?.hudType == HudTypeOption.EDGE_HUD
     val volumeEdgeDisplacement = if (isVolumeEdgeBar && displaySettings != null) (displaySettings.hudLineThickness + 6f).dp else 0.dp
     val isDrivingModeEnabled = displaySettings?.drivingModeEnabled == true
@@ -4461,39 +4675,72 @@ fun ScreenRegionIconsOverlay(
     val allProfilesState = effectiveSettingsDataStore.profilesFlow.collectAsState(initial = emptyList())
     val allProfilesList = allProfilesState.value
 
-    Box(modifier = modifier.fillMaxSize()) {
-        // Top Edge Regions
-        for ((index, slotIdx) in activeSlotIndices.withIndex()) {
-            val trigger = GestureTrigger.TOP_REGION_SLOTS[slotIdx]
+    val artWidthFraction = if (isLandscape && screenWidthDp > 0f) {
+        (screenHeightPx * artAspect * 1.5f / screenWidthDp).coerceIn(0.2f, 0.45f)
+    } else artFractionX
+
+    val (titleXMin, titleXMax, artXMin, artXMax) = when (dockAdjacentEdge) {
+        DockAdjacentEdge.LEFT -> listOf(artWidthFraction, 1.0f, 0.0f, artWidthFraction)
+        DockAdjacentEdge.RIGHT -> listOf(0.0f, 1.0f - artWidthFraction, 1.0f - artWidthFraction, 1.0f)
+        else -> listOf(0.0f, 1.0f, 0.0f, 1.0f)
+    }
+
+    val blendYBias = artFractionY * 2.0f - 1.0f
+    val (titleTopBias, titleBottomBias, artTopBias, artBottomBias) = when (dockAdjacentEdge) {
+        DockAdjacentEdge.TOP -> listOf(blendYBias, 1.0f, -1.0f, blendYBias)
+        DockAdjacentEdge.BOTTOM -> listOf(-1.0f, blendYBias, blendYBias, 1.0f)
+        else -> listOf(-1.0f, 1.0f, -1.0f, 1.0f)
+    }
+
+    val titleSlotIndices = GestureTrigger.getActiveRegionSlots(displaySettings?.numEdgeRegions ?: numEdgeRegions)
+    val artSlotIndices = GestureTrigger.getActiveRegionSlots(displaySettings?.numArtEdgeRegions ?: 3)
+
+    @Composable
+    fun BoxScope.RenderEdgeRegionRow(
+        isTop: Boolean,
+        isArtZone: Boolean,
+        slotIndices: List<Int>,
+        containerXMin: Float,
+        containerXMax: Float,
+        verticalBias: Float
+    ) {
+        val n = slotIndices.size
+        val iconBoxSize = when {
+            n > 5 -> 48.dp
+            n > 3 -> 60.dp
+            else -> 72.dp
+        }
+
+        for ((index, slotIdx) in slotIndices.withIndex()) {
+            val trigger = if (isTop) GestureTrigger.TOP_REGION_SLOTS[slotIdx] else GestureTrigger.BOTTOM_REGION_SLOTS[slotIdx]
             val binding = resolveGestureBinding(trigger, gestureBindings)
-            val action = if (useArtBindings) {
-                binding.artAction
+
+            val action = if (isArtZone) {
+                if (binding.artAction != GestureAction.UNASSIGNED) binding.artAction else binding.action
             } else {
                 if (binding.titleAction != GestureAction.UNASSIGNED) binding.titleAction else binding.action
             }
 
-            val optionKey = if (useArtBindings) {
-                binding.artOtherOptionKey
+            val optionKey = if (isArtZone) {
+                if (!binding.artOtherOptionKey.isNullOrBlank()) binding.artOtherOptionKey else if (binding.artAction == GestureAction.UNASSIGNED) binding.otherOptionKey else null
             } else {
                 if (binding.titleAction != GestureAction.UNASSIGNED) binding.titleOtherOptionKey else binding.otherOptionKey
             }
 
-            if (action == GestureAction.UNASSIGNED) {
-                continue
-            }
+            if (action == GestureAction.UNASSIGNED) continue
+            if (action == GestureAction.DELETE_DOWNLOADED_ART && !isDownloadedArt) continue
 
-            if (action == GestureAction.DELETE_DOWNLOADED_ART && !isDownloadedArt) {
-                continue
-            }
+            val buttonFractionX = if (n <= 1) 0.5f else (index.toFloat() / (n - 1))
+            val posX = containerXMin + buttonFractionX * (containerXMax - containerXMin)
+            val horizontalBias = posX * 2.0f - 1.0f
 
-            val horizontalBias = if (n == 1) 0.0f else (index.toFloat() / (n - 1) * 2.0f - 1.0f)
-            val alignment = BiasAlignment(horizontalBias = horizontalBias, verticalBias = -1.0f)
+            val alignment = BiasAlignment(horizontalBias = horizontalBias, verticalBias = verticalBias)
 
             val baseStartPadding = if (horizontalBias == -1.0f) 8.dp else 0.dp
             val baseEndPadding = if (horizontalBias == 1.0f) 8.dp + volumeEdgeDisplacement else 0.dp
             val startPadding = if (horizontalBias == -1.0f && dockAdjacentEdge == DockAdjacentEdge.LEFT) 4.dp else baseStartPadding
             val endPadding = if (horizontalBias == 1.0f && dockAdjacentEdge == DockAdjacentEdge.RIGHT) 4.dp + volumeEdgeDisplacement else baseEndPadding
-            val topPadding = if (dockAdjacentEdge == DockAdjacentEdge.TOP) 8.dp else 16.dp
+            val edgePadding = if (isTop) (if (dockAdjacentEdge == DockAdjacentEdge.TOP) 8.dp else 16.dp) else (if (dockAdjacentEdge == DockAdjacentEdge.BOTTOM) 8.dp else 16.dp)
 
             val isRepeatActive = action == GestureAction.TOGGLE_REPEAT && repeatMode != RepeatMode.OFF
             val isShuffleActive = action == GestureAction.TOGGLE_SHUFFLE && shuffleMode != ShuffleMode.OFF
@@ -4511,13 +4758,24 @@ fun ScreenRegionIconsOverlay(
                 MaterialTheme.colorScheme.primary
             }
 
+            var buttonCenterOnScreen by remember { mutableStateOf(Offset.Unspecified) }
+
             Box(
                 modifier = Modifier
                     .align(alignment)
-                    .padding(top = topPadding, start = startPadding, end = endPadding)
+                    .padding(
+                        top = if (isTop) edgePadding else 0.dp,
+                        bottom = if (!isTop) edgePadding else 0.dp,
+                        start = startPadding,
+                        end = endPadding
+                    )
                     .size(iconBoxSize)
                     .clip(CircleShape)
                     .background(buttonBgColor)
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        buttonCenterOnScreen = Offset(pos.x + coords.size.width / 2f, pos.y + coords.size.height / 2f)
+                    }
                     .pointerInput(trigger, binding, action) {
                         detectRegionButtonGestures(
                             onTap = {
@@ -4526,6 +4784,70 @@ fun ScreenRegionIconsOverlay(
                                 } else if (action == GestureAction.TOGGLE_SHUFFLE) {
                                     playbackManager.toggleShuffle()
                                 } else if (action != GestureAction.UNASSIGNED) {
+                                    handleGestureAction(
+                                        action = action,
+                                        trigger = trigger,
+                                        playbackManager = playbackManager,
+                                        musicScanner = musicScanner,
+                                        musicDatabase = musicDatabase,
+                                        coroutineScope = coroutineScope,
+                                        context = context,
+                                        onEditTags = onEditTags,
+                                        onOpenSongPicker = onOpenSongPicker,
+                                        onOpenQueue = onOpenQueue,
+                                        onOpenSettings = onOpenSettings,
+                                        onOpenQuickStart = onOpenQuickStart,
+                                        onOpenProfilePicker = onOpenProfilePicker,
+                                        onOpenShareTunes = onOpenShareTunes,
+                                        onOpenEditTagsChoice = onOpenEditTagsChoice,
+                                        onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                                        onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
+                                        settingsDataStore = effectiveSettingsDataStore,
+                                        gestureBindings = gestureBindings,
+                                        overrideOtherOptionKey = optionKey
+                                    )
+                                } else {
+                                    onOpenSettings(if (isTop) SlideDirection.BOTTOM else SlideDirection.TOP)
+                                }
+                            },
+                            onLongPress = {
+                                val center = if (buttonCenterOnScreen.isSpecified) buttonCenterOnScreen else Offset.Unspecified
+                                val useRadialForOptions = displaySettings?.longPressRadialMenus != false
+                                if (action == GestureAction.TOGGLE_REPEAT) {
+                                    if (useRadialForOptions && onShowRepeatRadial != null) onShowRepeatRadial(center) else onShowRepeatOptions()
+                                } else if (action == GestureAction.TOGGLE_SHUFFLE) {
+                                    if (useRadialForOptions && onShowShuffleRadial != null) onShowShuffleRadial(center) else onShowShuffleOptions()
+                                } else if (displaySettings?.edgeButtonRadialMenu == true || action == GestureAction.RADIAL_MENU) {
+                                    if (onOpenRadialMenu != null) {
+                                        onOpenRadialMenu(trigger, center)
+                                    } else if (action != GestureAction.UNASSIGNED) {
+                                        handleGestureAction(
+                                            action = action,
+                                            trigger = trigger,
+                                            touchOffset = center,
+                                            playbackManager = playbackManager,
+                                            musicScanner = musicScanner,
+                                            musicDatabase = musicDatabase,
+                                            coroutineScope = coroutineScope,
+                                            context = context,
+                                            onEditTags = onEditTags,
+                                            onOpenSongPicker = onOpenSongPicker,
+                                            onOpenQueue = onOpenQueue,
+                                            onOpenSettings = onOpenSettings,
+                                            onOpenQuickStart = onOpenQuickStart,
+                                            onOpenProfilePicker = onOpenProfilePicker,
+                                            onOpenShareTunes = onOpenShareTunes,
+                                            onOpenEditTagsChoice = onOpenEditTagsChoice,
+                                            onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
+                                            onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
+                                            onOpenRadialMenu = onOpenRadialMenu,
+                                            settingsDataStore = effectiveSettingsDataStore,
+                                            gestureBindings = gestureBindings,
+                                            overrideOtherOptionKey = optionKey
+                                        )
+                                    }
+                                } else {
+                                    if (action != GestureAction.UNASSIGNED) {
                                         handleGestureAction(
                                             action = action,
                                             trigger = trigger,
@@ -4544,209 +4866,88 @@ fun ScreenRegionIconsOverlay(
                                             onOpenEditTagsChoice = onOpenEditTagsChoice,
                                             onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
                                             onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
+                                            onOpenRadialMenu = onOpenRadialMenu,
                                             settingsDataStore = effectiveSettingsDataStore,
                                             gestureBindings = gestureBindings,
                                             overrideOtherOptionKey = optionKey
                                         )
-                                } else {
-                                    onOpenSettings(SlideDirection.BOTTOM)
+                                    } else {
+                                        onOpenSettings(if (isTop) SlideDirection.BOTTOM else SlideDirection.TOP)
+                                    }
                                 }
                             },
-                            onLongPress = {
-                                if (action == GestureAction.TOGGLE_REPEAT) {
-                                    onShowRepeatOptions()
-                                } else if (action == GestureAction.TOGGLE_SHUFFLE) {
-                                    onShowShuffleOptions()
-                                } else if (action != GestureAction.UNASSIGNED) {
-                                    handleGestureAction(
-                                        action = action,
-                                        trigger = trigger,
-                                        playbackManager = playbackManager,
-                                        musicScanner = musicScanner,
-                                        musicDatabase = musicDatabase,
-                                        coroutineScope = coroutineScope,
-                                        context = context,
-                                        onEditTags = onEditTags,
-                                        onOpenSongPicker = onOpenSongPicker,
-                                        onOpenQueue = onOpenQueue,
-                                        onOpenSettings = onOpenSettings,
-                                        onOpenQuickStart = onOpenQuickStart,
-                                        onOpenProfilePicker = onOpenProfilePicker,
-                                        onOpenShareTunes = onOpenShareTunes,
-                                        onOpenEditTagsChoice = onOpenEditTagsChoice,
-                                        onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
-                                        onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
-                                        settingsDataStore = effectiveSettingsDataStore,
-                                        gestureBindings = gestureBindings,
-                                        overrideOtherOptionKey = optionKey
-                                    )
-                                } else {
-                                    onOpenSettings(SlideDirection.BOTTOM)
-                                }
-                            },
-                            isTopRegion = true
+                            isTopRegion = isTop
                         )
                     },
                 contentAlignment = Alignment.Center
             ) {
-                if (action != GestureAction.UNASSIGNED) {
-                    ActionIcon(
-                        action = action,
-                        optionKey = optionKey,
-                        repeatMode = repeatMode,
-                        shuffleMode = shuffleMode,
-                        isPlaying = isPlaying,
-                        drivingModeEnabled = isDrivingModeEnabled,
-                        activeProfileEmoji = activeProfileEmoji,
-                        allProfiles = allProfilesList,
-                        tint = buttonTint,
-                        iconSize = if (iconBoxSize < 60.dp) 24.dp else 36.dp
-                    )
-                }
+                ActionIcon(
+                    action = action,
+                    optionKey = optionKey,
+                    repeatMode = repeatMode,
+                    shuffleMode = shuffleMode,
+                    isPlaying = isPlaying,
+                    drivingModeEnabled = isDrivingModeEnabled,
+                    activeProfileEmoji = activeProfileEmoji,
+                    allProfiles = allProfilesList,
+                    tint = buttonTint,
+                    iconSize = if (iconBoxSize < 60.dp) 24.dp else 36.dp
+                )
             }
         }
+    }
 
-        // Bottom Edge Regions
-        for ((index, slotIdx) in activeSlotIndices.withIndex()) {
-            val trigger = GestureTrigger.BOTTOM_REGION_SLOTS[slotIdx]
-            val binding = resolveGestureBinding(trigger, gestureBindings)
-            val action = if (useArtBindings) {
-                binding.artAction
-            } else {
-                if (binding.titleAction != GestureAction.UNASSIGNED) binding.titleAction else binding.action
-            }
-            val optionKey = if (useArtBindings) {
-                binding.artOtherOptionKey
-            } else {
-                if (binding.titleAction != GestureAction.UNASSIGNED) binding.titleOtherOptionKey else binding.otherOptionKey
-            }
-
-            if (action == GestureAction.UNASSIGNED) {
-                continue
-            }
-
-            if (action == GestureAction.DELETE_DOWNLOADED_ART && !isDownloadedArt) {
-                continue
-            }
-
-            val horizontalBias = if (n == 1) 0.0f else (index.toFloat() / (n - 1) * 2.0f - 1.0f)
-            val alignment = BiasAlignment(horizontalBias = horizontalBias, verticalBias = 1.0f)
-
-            val baseStartPadding = if (horizontalBias == -1.0f) 8.dp else 0.dp
-            val baseEndPadding = if (horizontalBias == 1.0f) 8.dp + volumeEdgeDisplacement else 0.dp
-            val startPadding = if (horizontalBias == -1.0f && dockAdjacentEdge == DockAdjacentEdge.LEFT) 4.dp else baseStartPadding
-            val endPadding = if (horizontalBias == 1.0f && dockAdjacentEdge == DockAdjacentEdge.RIGHT) 4.dp + volumeEdgeDisplacement else baseEndPadding
-            val bottomPadding = if (dockAdjacentEdge == DockAdjacentEdge.BOTTOM) 8.dp else 16.dp
-
-            val isRepeatActive = action == GestureAction.TOGGLE_REPEAT && repeatMode != RepeatMode.OFF
-            val isShuffleActive = action == GestureAction.TOGGLE_SHUFFLE && shuffleMode != ShuffleMode.OFF
-            val isDrivingActive = action == GestureAction.TOGGLE_DRIVING_MODE && isDrivingModeEnabled
-            val isActiveControl = isRepeatActive || isShuffleActive || isDrivingActive
-
-            val buttonBgColor = if (isActiveControl) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.15f)
-            }
-            val buttonTint = if (isActiveControl) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.primary
-            }
-
-            Box(
-                modifier = Modifier
-                    .align(alignment)
-                    .padding(bottom = bottomPadding, start = startPadding, end = endPadding)
-                    .size(iconBoxSize)
-                    .clip(CircleShape)
-                    .background(buttonBgColor)
-                    .pointerInput(trigger, binding, action) {
-                        detectRegionButtonGestures(
-                            onTap = {
-                                if (action == GestureAction.TOGGLE_REPEAT) {
-                                    playbackManager.toggleRepeat()
-                                } else if (action == GestureAction.TOGGLE_SHUFFLE) {
-                                    playbackManager.toggleShuffle()
-                                } else if (action != GestureAction.UNASSIGNED) {
-                                    handleGestureAction(
-                                        action = action,
-                                        trigger = trigger,
-                                        playbackManager = playbackManager,
-                                        musicScanner = musicScanner,
-                                        musicDatabase = musicDatabase,
-                                        coroutineScope = coroutineScope,
-                                        context = context,
-                                        onEditTags = onEditTags,
-                                        onOpenSongPicker = onOpenSongPicker,
-                                        onOpenQueue = onOpenQueue,
-                                        onOpenSettings = onOpenSettings,
-                                        onOpenQuickStart = onOpenQuickStart,
-                                        onOpenProfilePicker = onOpenProfilePicker,
-                                        onOpenShareTunes = onOpenShareTunes,
-                                        onOpenEditTagsChoice = onOpenEditTagsChoice,
-                                        onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
-                                        onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
-                                        settingsDataStore = effectiveSettingsDataStore,
-                                        gestureBindings = gestureBindings,
-                                        overrideOtherOptionKey = optionKey
-                                    )
-                                } else {
-                                    onOpenSettings(SlideDirection.TOP)
-                                }
-                            },
-                            onLongPress = {
-                                if (action == GestureAction.TOGGLE_REPEAT) {
-                                    onShowRepeatOptions()
-                                } else if (action == GestureAction.TOGGLE_SHUFFLE) {
-                                    onShowShuffleOptions()
-                                } else if (action != GestureAction.UNASSIGNED) {
-                                    handleGestureAction(
-                                        action = action,
-                                        trigger = trigger,
-                                        playbackManager = playbackManager,
-                                        musicScanner = musicScanner,
-                                        musicDatabase = musicDatabase,
-                                        coroutineScope = coroutineScope,
-                                        context = context,
-                                        onEditTags = onEditTags,
-                                        onOpenSongPicker = onOpenSongPicker,
-                                        onOpenQueue = onOpenQueue,
-                                        onOpenSettings = onOpenSettings,
-                                        onOpenQuickStart = onOpenQuickStart,
-                                        onOpenProfilePicker = onOpenProfilePicker,
-                                        onOpenShareTunes = onOpenShareTunes,
-                                        onOpenEditTagsChoice = onOpenEditTagsChoice,
-                                        onOpenAlbumCrossfeed = onOpenAlbumCrossfeed,
-                                        onOpenDownloadedArtBrowser = onOpenDownloadedArtBrowser,
-                                        settingsDataStore = effectiveSettingsDataStore,
-                                        gestureBindings = gestureBindings,
-                                        overrideOtherOptionKey = optionKey
-                                    )
-                                } else {
-                                    onOpenSettings(SlideDirection.TOP)
-                                }
-                            },
-                            isBottomRegion = true
-                        )
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                if (action != GestureAction.UNASSIGNED) {
-                    ActionIcon(
-                        action = action,
-                        optionKey = optionKey,
-                        repeatMode = repeatMode,
-                        shuffleMode = shuffleMode,
-                        isPlaying = isPlaying,
-                        drivingModeEnabled = isDrivingModeEnabled,
-                        activeProfileEmoji = activeProfileEmoji,
-                        allProfiles = allProfilesList,
-                        tint = buttonTint,
-                        iconSize = if (iconBoxSize < 60.dp) 24.dp else 36.dp
-                    )
-                }
-            }
+    Box(modifier = modifier.fillMaxSize()) {
+        if (isDocked && separateTouchZones) {
+            RenderEdgeRegionRow(
+                isTop = true,
+                isArtZone = false,
+                slotIndices = titleSlotIndices,
+                containerXMin = titleXMin,
+                containerXMax = titleXMax,
+                verticalBias = titleTopBias
+            )
+            RenderEdgeRegionRow(
+                isTop = false,
+                isArtZone = false,
+                slotIndices = titleSlotIndices,
+                containerXMin = titleXMin,
+                containerXMax = titleXMax,
+                verticalBias = titleBottomBias
+            )
+            RenderEdgeRegionRow(
+                isTop = true,
+                isArtZone = true,
+                slotIndices = artSlotIndices,
+                containerXMin = artXMin,
+                containerXMax = artXMax,
+                verticalBias = artTopBias
+            )
+            RenderEdgeRegionRow(
+                isTop = false,
+                isArtZone = true,
+                slotIndices = artSlotIndices,
+                containerXMin = artXMin,
+                containerXMax = artXMax,
+                verticalBias = artBottomBias
+            )
+        } else {
+            RenderEdgeRegionRow(
+                isTop = true,
+                isArtZone = useArtBindings,
+                slotIndices = titleSlotIndices,
+                containerXMin = 0.0f,
+                containerXMax = 1.0f,
+                verticalBias = -1.0f
+            )
+            RenderEdgeRegionRow(
+                isTop = false,
+                isArtZone = useArtBindings,
+                slotIndices = titleSlotIndices,
+                containerXMin = 0.0f,
+                containerXMax = 1.0f,
+                verticalBias = 1.0f
+            )
         }
     }
 }
@@ -4849,6 +5050,437 @@ fun ShuffleOptionsDialog(
             }
         }
     )
+}
+
+@Composable
+fun RepeatOptionsRadialMenu(
+    centerOffset: Offset,
+    currentRepeatMode: RepeatMode,
+    onSelectRepeatMode: (RepeatMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val modes = RepeatMode.entries
+    val numItems = modes.size
+    val density = LocalDensity.current
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.5f))
+    ) {
+        val screenWidthPx = with(density) { this@BoxWithConstraints.maxWidth.toPx() }
+        val screenHeightPx = with(density) { this@BoxWithConstraints.maxHeight.toPx() }
+        val radiusPx = with(density) { 105.dp.toPx() }
+
+        val menuCenterX = if (centerOffset.isSpecified && centerOffset != Offset.Unspecified && centerOffset != Offset.Zero) {
+            centerOffset.x
+        } else {
+            screenWidthPx / 2f
+        }
+
+        val menuCenterY = if (centerOffset.isSpecified && centerOffset != Offset.Unspecified && centerOffset != Offset.Zero) {
+            centerOffset.y
+        } else {
+            screenHeightPx / 2f
+        }
+
+        val isTopExtreme = menuCenterY < screenHeightPx * 0.12f
+        val isBottomExtreme = menuCenterY > screenHeightPx * 0.88f
+        val isLeftExtreme = menuCenterX < screenWidthPx * 0.12f
+        val isRightExtreme = menuCenterX > screenWidthPx * 0.88f
+        val isCorner = (isTopExtreme || isBottomExtreme) && (isLeftExtreme || isRightExtreme)
+
+        val isTop = menuCenterY < screenHeightPx * 0.35f
+        val isBottom = menuCenterY > screenHeightPx * 0.65f
+        val isLeft = menuCenterX < screenWidthPx * 0.35f
+        val isRight = menuCenterX > screenWidthPx * 0.65f
+
+        val centerAngleRad: Float = when {
+            isCorner && isTopExtreme && isLeftExtreme -> (PI / 4).toFloat()
+            isCorner && isTopExtreme && isRightExtreme -> (3 * PI / 4).toFloat()
+            isCorner && isBottomExtreme && isLeftExtreme -> (-PI / 4).toFloat()
+            isCorner && isBottomExtreme && isRightExtreme -> (-3 * PI / 4).toFloat()
+            isTop -> (PI / 2).toFloat()
+            isBottom -> (-PI / 2).toFloat()
+            isLeft -> 0f
+            isRight -> PI.toFloat()
+            else -> (PI / 2).toFloat()
+        }
+
+        val arcSpanDeg = if (isCorner) 120f else 220f
+        val arcSpanRad = (arcSpanDeg * PI / 180).toFloat()
+        val startAngle = if (numItems > 1) centerAngleRad - arcSpanRad / 2f else centerAngleRad
+        val angleStep = if (numItems > 1) arcSpanRad / (numItems - 1) else 0f
+
+        var selectedIndex by remember { mutableStateOf<Int?>(null) }
+
+        fun updateSelection(touchPx: Offset) {
+            val dx = touchPx.x - menuCenterX
+            val dy = touchPx.y - menuCenterY
+            val dist = hypot(dx, dy)
+            val deadZonePx = with(density) { 18.dp.toPx() }
+
+            if (dist > deadZonePx) {
+                val touchAngle = atan2(dy, dx)
+                var minDiff = Float.MAX_VALUE
+                var bestIndex = 0
+
+                for (i in 0 until numItems) {
+                    val itemAngle = startAngle + i * angleStep
+                    val diff = shortestAngleDiff(itemAngle, touchAngle)
+                    if (diff < minDiff) {
+                        minDiff = diff
+                        bestIndex = i
+                    }
+                }
+                selectedIndex = bestIndex
+            } else {
+                selectedIndex = null
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onDismiss() }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val firstDown = awaitFirstDown(requireUnconsumed = false)
+                        val startPos = firstDown.position
+                        var maxDragDist = 0f
+
+                        updateSelection(startPos)
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val activePointers = event.changes.filter { it.pressed }
+
+                            if (activePointers.isNotEmpty()) {
+                                val currentPointer = activePointers.first()
+                                val currentPos = currentPointer.position
+                                val distFromStart = hypot(currentPos.x - startPos.x, currentPos.y - startPos.y)
+                                if (distFromStart > maxDragDist) maxDragDist = distFromStart
+
+                                updateSelection(currentPos)
+                                currentPointer.consume()
+                            } else {
+                                val dragThresholdPx = with(density) { 18.dp.toPx() }
+                                val sel = selectedIndex
+                                if (maxDragDist > dragThresholdPx && sel != null && sel in modes.indices) {
+                                    onSelectRepeatMode(modes[sel])
+                                    onDismiss()
+                                }
+                                break
+                            }
+                        }
+                    }
+                }
+        ) {
+            val centerDiskSize = 80.dp
+            val selectedMode = selectedIndex?.let { modes.getOrNull(it) }
+
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (menuCenterX - with(density) { (centerDiskSize / 2).toPx() }).roundToInt(),
+                            (menuCenterY - with(density) { (centerDiskSize / 2).toPx() }).roundToInt()
+                        )
+                    }
+                    .size(centerDiskSize)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
+                    .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = selectedMode?.displayName ?: "Repeat Menu",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    fontSize = 10.sp
+                )
+            }
+
+            val itemSize = 48.dp
+            val itemRadiusPx = with(density) { (itemSize / 2).toPx() }
+            val edgeMarginPx = with(density) { 8.dp.toPx() }
+
+            modes.forEachIndexed { i, mode ->
+                val itemAngle = startAngle + i * angleStep
+                val rawX = menuCenterX + radiusPx * cos(itemAngle)
+                val rawY = menuCenterY + radiusPx * sin(itemAngle)
+                val itemX = rawX.coerceIn(edgeMarginPx + itemRadiusPx, screenWidthPx - edgeMarginPx - itemRadiusPx)
+                val itemY = rawY.coerceIn(edgeMarginPx + itemRadiusPx, screenHeightPx - edgeMarginPx - itemRadiusPx)
+
+                val isHighlighted = selectedIndex == i
+                val isActiveMode = mode == currentRepeatMode
+
+                val itemBg = when {
+                    isHighlighted -> MaterialTheme.colorScheme.primaryContainer
+                    isActiveMode -> MaterialTheme.colorScheme.secondaryContainer
+                    else -> MaterialTheme.colorScheme.surface
+                }
+                val itemTint = when {
+                    isHighlighted -> MaterialTheme.colorScheme.primary
+                    isActiveMode -> MaterialTheme.colorScheme.onSecondaryContainer
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (itemX - with(density) { (itemSize / 2).toPx() }).roundToInt(),
+                                (itemY - with(density) { (itemSize / 2).toPx() }).roundToInt()
+                            )
+                        }
+                        .scale(if (isHighlighted) 1.35f else 1.0f)
+                        .size(itemSize)
+                        .clip(CircleShape)
+                        .background(itemBg)
+                        .border(
+                            width = if (isHighlighted || isActiveMode) 2.dp else 1.dp,
+                            color = if (isHighlighted) MaterialTheme.colorScheme.primary else if (isActiveMode) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            shape = CircleShape
+                        )
+                        .clickable {
+                            onSelectRepeatMode(mode)
+                            onDismiss()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    ActionIcon(
+                        action = GestureAction.TOGGLE_REPEAT,
+                        repeatMode = mode,
+                        tint = itemTint,
+                        iconSize = 24.dp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ShuffleOptionsRadialMenu(
+    centerOffset: Offset,
+    currentShuffleMode: ShuffleMode,
+    onSelectShuffleMode: (ShuffleMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val modes = listOf(ShuffleMode.OFF, ShuffleMode.SONGS, ShuffleMode.ALBUMS)
+    val numItems = modes.size
+    val density = LocalDensity.current
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.5f))
+    ) {
+        val screenWidthPx = with(density) { this@BoxWithConstraints.maxWidth.toPx() }
+        val screenHeightPx = with(density) { this@BoxWithConstraints.maxHeight.toPx() }
+        val radiusPx = with(density) { 95.dp.toPx() }
+
+        val menuCenterX = if (centerOffset.isSpecified && centerOffset != Offset.Unspecified && centerOffset != Offset.Zero) {
+            centerOffset.x
+        } else {
+            screenWidthPx / 2f
+        }
+
+        val menuCenterY = if (centerOffset.isSpecified && centerOffset != Offset.Unspecified && centerOffset != Offset.Zero) {
+            centerOffset.y
+        } else {
+            screenHeightPx / 2f
+        }
+
+        val isTopExtreme = menuCenterY < screenHeightPx * 0.12f
+        val isBottomExtreme = menuCenterY > screenHeightPx * 0.88f
+        val isLeftExtreme = menuCenterX < screenWidthPx * 0.12f
+        val isRightExtreme = menuCenterX > screenWidthPx * 0.88f
+        val isCorner = (isTopExtreme || isBottomExtreme) && (isLeftExtreme || isRightExtreme)
+
+        val isTop = menuCenterY < screenHeightPx * 0.35f
+        val isBottom = menuCenterY > screenHeightPx * 0.65f
+        val isLeft = menuCenterX < screenWidthPx * 0.35f
+        val isRight = menuCenterX > screenWidthPx * 0.65f
+
+        val centerAngleRad: Float = when {
+            isCorner && isTopExtreme && isLeftExtreme -> (PI / 4).toFloat()
+            isCorner && isTopExtreme && isRightExtreme -> (3 * PI / 4).toFloat()
+            isCorner && isBottomExtreme && isLeftExtreme -> (-PI / 4).toFloat()
+            isCorner && isBottomExtreme && isRightExtreme -> (-3 * PI / 4).toFloat()
+            isTop -> (PI / 2).toFloat()
+            isBottom -> (-PI / 2).toFloat()
+            isLeft -> 0f
+            isRight -> PI.toFloat()
+            else -> (PI / 2).toFloat()
+        }
+
+        val arcSpanDeg = if (isCorner) 90f else 160f
+        val arcSpanRad = (arcSpanDeg * PI / 180).toFloat()
+        val startAngle = if (numItems > 1) centerAngleRad - arcSpanRad / 2f else centerAngleRad
+        val angleStep = if (numItems > 1) arcSpanRad / (numItems - 1) else 0f
+
+        var selectedIndex by remember { mutableStateOf<Int?>(null) }
+
+        fun updateSelection(touchPx: Offset) {
+            val dx = touchPx.x - menuCenterX
+            val dy = touchPx.y - menuCenterY
+            val dist = hypot(dx, dy)
+            val deadZonePx = with(density) { 18.dp.toPx() }
+
+            if (dist > deadZonePx) {
+                val touchAngle = atan2(dy, dx)
+                var minDiff = Float.MAX_VALUE
+                var bestIndex = 0
+
+                for (i in 0 until numItems) {
+                    val itemAngle = startAngle + i * angleStep
+                    val diff = shortestAngleDiff(itemAngle, touchAngle)
+                    if (diff < minDiff) {
+                        minDiff = diff
+                        bestIndex = i
+                    }
+                }
+                selectedIndex = bestIndex
+            } else {
+                selectedIndex = null
+            }
+        }
+
+        var initialTouchPx by remember { mutableStateOf<Offset?>(null) }
+        var hasDraggedToSelect by remember { mutableStateOf(false) }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onDismiss() }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val firstDown = awaitFirstDown(requireUnconsumed = false)
+                        val startPos = firstDown.position
+                        var maxDragDist = 0f
+
+                        updateSelection(startPos)
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val activePointers = event.changes.filter { it.pressed }
+
+                            if (activePointers.isNotEmpty()) {
+                                val currentPointer = activePointers.first()
+                                val currentPos = currentPointer.position
+                                val distFromStart = hypot(currentPos.x - startPos.x, currentPos.y - startPos.y)
+                                if (distFromStart > maxDragDist) maxDragDist = distFromStart
+
+                                updateSelection(currentPos)
+                                currentPointer.consume()
+                            } else {
+                                val dragThresholdPx = with(density) { 18.dp.toPx() }
+                                val sel = selectedIndex
+                                if (maxDragDist > dragThresholdPx && sel != null && sel in modes.indices) {
+                                    onSelectShuffleMode(modes[sel])
+                                    onDismiss()
+                                }
+                                break
+                            }
+                        }
+                    }
+                }
+        ) {
+            val centerDiskSize = 80.dp
+            val selectedMode = selectedIndex?.let { modes.getOrNull(it) }
+
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (menuCenterX - with(density) { (centerDiskSize / 2).toPx() }).roundToInt(),
+                            (menuCenterY - with(density) { (centerDiskSize / 2).toPx() }).roundToInt()
+                        )
+                    }
+                    .size(centerDiskSize)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
+                    .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = selectedMode?.displayName ?: "Shuffle Menu",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    fontSize = 10.sp
+                )
+            }
+
+            val itemSize = 48.dp
+            val itemRadiusPx = with(density) { (itemSize / 2).toPx() }
+            val edgeMarginPx = with(density) { 8.dp.toPx() }
+
+            modes.forEachIndexed { i, mode ->
+                val itemAngle = startAngle + i * angleStep
+                val rawX = menuCenterX + radiusPx * cos(itemAngle)
+                val rawY = menuCenterY + radiusPx * sin(itemAngle)
+                val itemX = rawX.coerceIn(edgeMarginPx + itemRadiusPx, screenWidthPx - edgeMarginPx - itemRadiusPx)
+                val itemY = rawY.coerceIn(edgeMarginPx + itemRadiusPx, screenHeightPx - edgeMarginPx - itemRadiusPx)
+
+                val isHighlighted = selectedIndex == i
+                val isActiveMode = mode == currentShuffleMode
+
+                val itemBg = when {
+                    isHighlighted -> MaterialTheme.colorScheme.primaryContainer
+                    isActiveMode -> MaterialTheme.colorScheme.secondaryContainer
+                    else -> MaterialTheme.colorScheme.surface
+                }
+                val itemTint = when {
+                    isHighlighted -> MaterialTheme.colorScheme.primary
+                    isActiveMode -> MaterialTheme.colorScheme.onSecondaryContainer
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (itemX - with(density) { (itemSize / 2).toPx() }).roundToInt(),
+                                (itemY - with(density) { (itemSize / 2).toPx() }).roundToInt()
+                            )
+                        }
+                        .scale(if (isHighlighted) 1.35f else 1.0f)
+                        .size(itemSize)
+                        .clip(CircleShape)
+                        .background(itemBg)
+                        .border(
+                            width = if (isHighlighted || isActiveMode) 2.dp else 1.dp,
+                            color = if (isHighlighted) MaterialTheme.colorScheme.primary else if (isActiveMode) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            shape = CircleShape
+                        )
+                        .clickable {
+                            onSelectShuffleMode(mode)
+                            onDismiss()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    ActionIcon(
+                        action = GestureAction.TOGGLE_SHUFFLE,
+                        shuffleMode = mode,
+                        tint = itemTint,
+                        iconSize = 24.dp
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

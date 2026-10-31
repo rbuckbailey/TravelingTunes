@@ -8,8 +8,10 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
+import com.travelingtunes.app.core.theme.menuFilterChipBorder
 import com.travelingtunes.app.core.database.MusicDatabase
 import com.travelingtunes.app.core.model.ConfigOption
 import com.travelingtunes.app.core.model.EqualizerPreset
@@ -76,6 +78,7 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FormatPaint
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -127,7 +130,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import com.travelingtunes.app.core.crash.CrashLogManager
+import java.io.File
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -286,6 +293,12 @@ enum class SettingsSubmenu(
         title = "Advanced Tuning",
         description = "Fine-tune verification delays, slop thresholds, button spacing & gesture responsiveness",
         icon = Icons.Default.Speed,
+        categoryGroup = "Reconfigure"
+    ),
+    SYSTEM_LOGGING(
+        title = "System & Logging",
+        description = "App & Playback error logs and local storage size breakdown",
+        icon = Icons.Default.Assessment,
         categoryGroup = "Reconfigure"
     ),
     ABOUT(
@@ -721,6 +734,7 @@ fun SettingsScreen(
                                 containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                             ),
+                            border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -763,6 +777,7 @@ fun SettingsScreen(
                                     containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer
                                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                                 ),
+                                border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1253,6 +1268,7 @@ private fun SubmenuContent(
     settingsDataStore: SettingsDataStore,
     displaySettings: DisplaySettings,
     themeSettings: ThemeSettings,
+    musicDatabase: MusicDatabase? = null,
     musicFolderName: String?,
     lastScanTime: Long,
     libraryStats: LibraryStats,
@@ -1478,6 +1494,13 @@ private fun SubmenuContent(
                         displaySettings = displaySettings
                     )
 
+                    SettingsSubmenu.SYSTEM_LOGGING -> SystemLoggingSettingsContent(
+                        musicDatabase = musicDatabase,
+                        libraryStats = libraryStats,
+                        onBackupSettings = onBackupSettings,
+                        onRestoreSettings = onRestoreSettings
+                    )
+
                     SettingsSubmenu.ABOUT -> AboutSettingsContent(
                         onOpenQuickStart = onOpenQuickStart
                     )
@@ -1569,6 +1592,7 @@ private fun PlaybackSettingsContent(
                             val isSelected = equalizerSettings.presetId.equals(preset.id, ignoreCase = true)
                             FilterChip(
                                 selected = isSelected,
+                                border = menuFilterChipBorder(isSelected),
                                 onClick = {
                                     coroutineScope.launch {
                                         settingsDataStore.setEqualizerPreset(preset.id)
@@ -2550,6 +2574,7 @@ private fun TitlesSettingsContent(
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     FilterChip(
                                         selected = isBold,
+                                        border = menuFilterChipBorder(isBold),
                                         onClick = {
                                             val newSettings = when (rowType) {
                                                 TitleRowType.ARTIST -> displaySettings.copy(artistBold = !isBold)
@@ -2562,6 +2587,7 @@ private fun TitlesSettingsContent(
                                     )
                                     FilterChip(
                                         selected = isItalic,
+                                        border = menuFilterChipBorder(isItalic),
                                         onClick = {
                                             val newSettings = when (rowType) {
                                                 TitleRowType.ARTIST -> displaySettings.copy(artistItalic = !isItalic)
@@ -2574,6 +2600,7 @@ private fun TitlesSettingsContent(
                                     )
                                     FilterChip(
                                         selected = isUnderline,
+                                        border = menuFilterChipBorder(isUnderline),
                                         onClick = {
                                             val newSettings = when (rowType) {
                                                 TitleRowType.ARTIST -> displaySettings.copy(artistUnderline = !isUnderline)
@@ -2626,6 +2653,7 @@ private fun TitlesSettingsContent(
                                     TextAlignmentOption.entries.forEach { option ->
                                         FilterChip(
                                             selected = currentAlign == option,
+                                            border = menuFilterChipBorder(currentAlign == option),
                                             onClick = {
                                                 val newSettings = when (rowType) {
                                                     TitleRowType.ARTIST -> displaySettings.copy(artistAlignment = option)
@@ -2655,6 +2683,7 @@ private fun TitlesSettingsContent(
         ) {
             FilterChip(
                 selected = !displaySettings.titleScrollLong,
+                border = menuFilterChipBorder(!displaySettings.titleScrollLong),
                 onClick = {
                     onUpdateDisplaySettings(displaySettings.copy(titleScrollLong = false))
                 },
@@ -2663,6 +2692,7 @@ private fun TitlesSettingsContent(
             )
             FilterChip(
                 selected = displaySettings.titleScrollLong,
+                border = menuFilterChipBorder(displaySettings.titleScrollLong),
                 onClick = {
                     onUpdateDisplaySettings(displaySettings.copy(titleScrollLong = true))
                 },
@@ -2776,6 +2806,7 @@ private fun TitlesSettingsContent(
                                     val isSelected = displaySettings.titleShadowColor == argb
                                     FilterChip(
                                         selected = isSelected,
+                                        border = menuFilterChipBorder(isSelected),
                                         onClick = { onUpdateDisplaySettings(displaySettings.copy(titleShadowColor = argb)) },
                                         label = { Text(label, fontSize = 10.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
                                     )
@@ -2856,6 +2887,7 @@ private fun TitlesSettingsContent(
                                     val isSelected = displaySettings.titleSolidShadowColor == argb
                                     FilterChip(
                                         selected = isSelected,
+                                        border = menuFilterChipBorder(isSelected),
                                         onClick = { onUpdateDisplaySettings(displaySettings.copy(titleSolidShadowColor = argb)) },
                                         label = { Text(label, fontSize = 10.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
                                     )
@@ -2936,6 +2968,7 @@ private fun TitlesSettingsContent(
                                     val isSelected = displaySettings.titleStrokeColor == argb
                                     FilterChip(
                                         selected = isSelected,
+                                        border = menuFilterChipBorder(isSelected),
                                         onClick = { onUpdateDisplaySettings(displaySettings.copy(titleStrokeColor = argb)) },
                                         label = { Text(label, fontSize = 10.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
                                     )
@@ -2949,6 +2982,7 @@ private fun TitlesSettingsContent(
                                     val isSelected = displaySettings.titleStrokePlacement.equals(key, ignoreCase = true)
                                     FilterChip(
                                         selected = isSelected,
+                                        border = menuFilterChipBorder(isSelected),
                                         onClick = { onUpdateDisplaySettings(displaySettings.copy(titleStrokePlacement = key)) },
                                         label = { Text(label, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
                                     )
@@ -2962,6 +2996,7 @@ private fun TitlesSettingsContent(
                                     val isSelected = displaySettings.titleStrokeCorner.equals(key, ignoreCase = true)
                                     FilterChip(
                                         selected = isSelected,
+                                        border = menuFilterChipBorder(isSelected),
                                         onClick = { onUpdateDisplaySettings(displaySettings.copy(titleStrokeCorner = key)) },
                                         label = { Text(label, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
                                     )
@@ -3484,6 +3519,7 @@ private fun ArtSettingsContent(
             portraitOptions.forEach { option ->
                 FilterChip(
                     selected = displaySettings.artAlignmentPortrait == option,
+                    border = menuFilterChipBorder(displaySettings.artAlignmentPortrait == option),
                     onClick = {
                         onUpdateDisplaySettings(displaySettings.copy(artAlignmentPortrait = option))
                     },
@@ -3500,6 +3536,7 @@ private fun ArtSettingsContent(
             landscapeOptions.forEach { option ->
                 FilterChip(
                     selected = displaySettings.artAlignmentLandscape == option,
+                    border = menuFilterChipBorder(displaySettings.artAlignmentLandscape == option),
                     onClick = {
                         onUpdateDisplaySettings(displaySettings.copy(artAlignmentLandscape = option))
                     },
@@ -3516,6 +3553,7 @@ private fun ArtSettingsContent(
             ArtLayoutOption.entries.forEach { option ->
                 FilterChip(
                     selected = displaySettings.artDisplayLayout == option,
+                    border = menuFilterChipBorder(displaySettings.artDisplayLayout == option),
                     onClick = {
                         var newPortrait = displaySettings.artAlignmentPortrait
                         var newLandscape = displaySettings.artAlignmentLandscape
@@ -3613,6 +3651,7 @@ private fun HudSettingsContent(
             HudTypeOption.entries.forEach { option ->
                 FilterChip(
                     selected = displaySettings.hudType == option,
+                    border = menuFilterChipBorder(displaySettings.hudType == option),
                     onClick = {
                         onUpdateDisplaySettings(displaySettings.copy(hudType = option))
                     },
@@ -3629,6 +3668,7 @@ private fun HudSettingsContent(
             ScrubHudTypeOption.entries.forEach { option ->
                 FilterChip(
                     selected = displaySettings.scrubHudType == option,
+                    border = menuFilterChipBorder(displaySettings.scrubHudType == option),
                     onClick = {
                         onUpdateDisplaySettings(displaySettings.copy(scrubHudType = option))
                     },
@@ -3704,6 +3744,7 @@ private fun HudSettingsContent(
                         val isSelected = displaySettings.hudShadowColor == argb
                         FilterChip(
                             selected = isSelected,
+                            border = menuFilterChipBorder(isSelected),
                             onClick = { onUpdateDisplaySettings(displaySettings.copy(hudShadowColor = argb)) },
                             label = { Text(label, fontSize = 10.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
                         )
@@ -3824,6 +3865,48 @@ private fun HudSettingsContent(
                     steps = 5
                 )
             }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Edge Region Radial Fan Menus", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Long-pressing any edge region button pops up its assigned 12-item Radial Fan Menu",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = displaySettings.edgeButtonRadialMenu,
+                    onCheckedChange = { checked ->
+                        onUpdateDisplaySettings(displaySettings.copy(edgeButtonRadialMenu = checked))
+                    }
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Long-Press Radial Menus for Options", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Long-pressing Repeat or Shuffle opens Radial Fan Menus (default). Disable for traditional pop-up modal dialogs.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = displaySettings.longPressRadialMenus,
+                    onCheckedChange = { checked ->
+                        onUpdateDisplaySettings(displaySettings.copy(longPressRadialMenus = checked))
+                    }
+                )
+            }
         }
     }
 }
@@ -3873,6 +3956,7 @@ private fun ThemesSettingsContent(
                 ArtColorPriority.entries.forEach { option ->
                     FilterChip(
                         selected = displaySettings.matchArtColorPriority == option,
+                        border = menuFilterChipBorder(displaySettings.matchArtColorPriority == option),
                         onClick = {
                             onUpdateDisplaySettings(displaySettings.copy(matchArtColorPriority = option))
                         },
@@ -4022,6 +4106,211 @@ private fun AboutSettingsContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 16.dp)
         )
+    }
+}
+
+@Composable
+private fun StorageItemRow(
+    title: String,
+    subtitle: String,
+    sizeText: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(
+            text = sizeText,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
+private fun SystemLoggingSettingsContent(
+    musicDatabase: MusicDatabase? = null,
+    libraryStats: LibraryStats = LibraryStats(),
+    onBackupSettings: () -> Unit = {},
+    onRestoreSettings: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    var selectedLogTab by remember { mutableIntStateOf(0) }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("Backup & Restore App Settings", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Export all app settings or choose specific categories (Profiles, Display, Artwork, HUD, Themes, Gestures, Audio) to backup or restore.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onBackupSettings,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Backup Settings")
+                    }
+                    OutlinedButton(
+                        onClick = onRestoreSettings,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Restore Settings")
+                    }
+                }
+            }
+        }
+        var appCrashLogText by remember { mutableStateOf(CrashLogManager.getAppCrashLogHistoryText(context)) }
+        var playbackErrorLogText by remember { mutableStateOf(CrashLogManager.getPlaybackErrorLogHistoryText(context)) }
+
+        var songCount by remember { mutableIntStateOf(libraryStats.totalSongs) }
+        var databaseBytes by remember { mutableLongStateOf(0L) }
+        var albumArtCacheBytes by remember { mutableLongStateOf(0L) }
+        var datastoreBytes by remember { mutableLongStateOf(0L) }
+        var appTempCacheBytes by remember { mutableLongStateOf(0L) }
+
+        fun calculateDirSize(dir: File?): Long {
+            if (dir == null || !dir.exists()) return 0L
+            if (dir.isFile) return dir.length()
+            var total = 0L
+            dir.listFiles()?.forEach { file ->
+                total += if (file.isDirectory) calculateDirSize(file) else file.length()
+            }
+            return total
+        }
+
+        suspend fun refreshStorageMetrics() {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (musicDatabase != null) {
+                    val stats = musicDatabase.getLibraryStats()
+                    songCount = stats.totalSongs
+                }
+                val dbFile = context.getDatabasePath("music_database")
+                databaseBytes = if (dbFile.exists()) dbFile.length() else 0L
+
+                val artCacheDir = File(context.cacheDir, "album_art")
+                albumArtCacheBytes = calculateDirSize(artCacheDir)
+
+                val datastoreDir = File(context.filesDir, "datastore")
+                datastoreBytes = calculateDirSize(datastoreDir)
+
+                val tempCacheDir = context.cacheDir
+                val tempTotal = calculateDirSize(tempCacheDir)
+                appTempCacheBytes = (tempTotal - albumArtCacheBytes).coerceAtLeast(0L)
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            refreshStorageMetrics()
+        }
+
+        fun formatBytes(bytes: Long): String {
+            if (bytes <= 0) return "0 B"
+            val units = arrayOf("B", "KB", "MB", "GB")
+            val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt().coerceIn(0, units.size - 1)
+            return "%.1f %s".format(Locale.US, bytes / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("App Memory & Storage Metrics", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                StorageItemRow("Music Track Database", "$songCount indexed songs", formatBytes(databaseBytes))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                StorageItemRow("Album Artwork Disk Cache", "Downloaded & auto-extracted cover art thumbnails", formatBytes(albumArtCacheBytes))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                StorageItemRow("Settings & Preferences DataStore", "Stored key-value display, gesture & audio preferences", formatBytes(datastoreBytes))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                StorageItemRow("Temporary App Cache", "Transient image & audio decoding buffers", formatBytes(appTempCacheBytes))
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("System Logs & Error History", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
+                    IconButton(onClick = {
+                        CrashLogManager.clearCrashLogs(context)
+                        appCrashLogText = "No app crash logs recorded."
+                        playbackErrorLogText = "No playback error logs recorded."
+                    }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Clear All Logs", tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    FilterChip(
+                        selected = selectedLogTab == 0,
+                        border = menuFilterChipBorder(selectedLogTab == 0),
+                        onClick = { selectedLogTab = 0 },
+                        label = { Text("App Crash Logs") }
+                    )
+                    FilterChip(
+                        selected = selectedLogTab == 1,
+                        border = menuFilterChipBorder(selectedLogTab == 1),
+                        onClick = { selectedLogTab = 1 },
+                        label = { Text("Playback Error Logs") }
+                    )
+                }
+
+                val currentLogText = if (selectedLogTab == 0) appCrashLogText else playbackErrorLogText
+                val isLogEmpty = currentLogText.startsWith("No ")
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                        .padding(8.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = currentLogText,
+                        fontSize = 11.sp,
+                        fontStyle = if (isLogEmpty) FontStyle.Italic else FontStyle.Normal,
+                        color = if (isLogEmpty) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                if (!isLogEmpty) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = { CrashLogManager.shareCrashLog(context, currentLogText) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Share Error Log")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -4440,6 +4729,7 @@ private fun AndroidAutoSettingsContent(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = displaySettings.autoAlbumStyleGrid,
+                            border = menuFilterChipBorder(displaySettings.autoAlbumStyleGrid),
                             onClick = {
                                 onUpdateDisplaySettings(displaySettings.copy(autoAlbumStyleGrid = true))
                             },
@@ -4447,6 +4737,7 @@ private fun AndroidAutoSettingsContent(
                         )
                         FilterChip(
                             selected = !displaySettings.autoAlbumStyleGrid,
+                            border = menuFilterChipBorder(!displaySettings.autoAlbumStyleGrid),
                             onClick = {
                                 onUpdateDisplaySettings(displaySettings.copy(autoAlbumStyleGrid = false))
                             },
@@ -4477,6 +4768,7 @@ private fun AndroidAutoSettingsContent(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = displaySettings.autoArtistStyleGrid,
+                            border = menuFilterChipBorder(displaySettings.autoArtistStyleGrid),
                             onClick = {
                                 onUpdateDisplaySettings(displaySettings.copy(autoArtistStyleGrid = true))
                             },
@@ -4484,6 +4776,7 @@ private fun AndroidAutoSettingsContent(
                         )
                         FilterChip(
                             selected = !displaySettings.autoArtistStyleGrid,
+                            border = menuFilterChipBorder(!displaySettings.autoArtistStyleGrid),
                             onClick = {
                                 onUpdateDisplaySettings(displaySettings.copy(autoArtistStyleGrid = false))
                             },
@@ -4650,8 +4943,10 @@ private fun AndroidAutoSettingsContent(
                                 1.00f to "100% (Full Square)"
                             )
                             presetValues.forEach { (ratio, label) ->
+                                val isSelected = Math.abs(displaySettings.autoSafeZoneRatio - ratio) < 0.02f
                                 FilterChip(
-                                    selected = Math.abs(displaySettings.autoSafeZoneRatio - ratio) < 0.02f,
+                                    selected = isSelected,
+                                    border = menuFilterChipBorder(isSelected),
                                     onClick = {
                                         onUpdateDisplaySettings(displaySettings.copy(autoSafeZoneRatio = ratio))
                                     },
@@ -4678,19 +4973,41 @@ private fun AndroidAutoSettingsContent(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.padding(bottom = 12.dp)
                         ) {
+                            val isFill = displaySettings.autoArtPaddingMode.equals("FILL", ignoreCase = true)
+                            val isStretch = displaySettings.autoArtPaddingMode.equals("STRETCH", ignoreCase = true)
+                            val isEcho = displaySettings.autoArtPaddingMode.equals("ECHO", ignoreCase = true)
+                            val isBlur = displaySettings.autoArtPaddingMode.equals("BLUR", ignoreCase = true)
                             FilterChip(
-                                selected = displaySettings.autoArtPaddingMode.equals("FILL", ignoreCase = true),
+                                selected = isFill,
+                                border = menuFilterChipBorder(isFill),
                                 onClick = {
                                     onUpdateDisplaySettings(displaySettings.copy(autoArtPaddingMode = "FILL"))
                                 },
                                 label = { Text("Solid Fill", style = MaterialTheme.typography.labelSmall) }
                             )
                             FilterChip(
-                                selected = displaySettings.autoArtPaddingMode.equals("STRETCH", ignoreCase = true),
+                                selected = isStretch,
+                                border = menuFilterChipBorder(isStretch),
                                 onClick = {
                                     onUpdateDisplaySettings(displaySettings.copy(autoArtPaddingMode = "STRETCH"))
                                 },
                                 label = { Text("Stretch Edges", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            FilterChip(
+                                selected = isEcho,
+                                border = menuFilterChipBorder(isEcho),
+                                onClick = {
+                                    onUpdateDisplaySettings(displaySettings.copy(autoArtPaddingMode = "ECHO"))
+                                },
+                                label = { Text("Echo Art", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            FilterChip(
+                                selected = isBlur,
+                                border = menuFilterChipBorder(isBlur),
+                                onClick = {
+                                    onUpdateDisplaySettings(displaySettings.copy(autoArtPaddingMode = "BLUR"))
+                                },
+                                label = { Text("Blurred Art", style = MaterialTheme.typography.labelSmall) }
                             )
                             FilterChip(
                                 selected = displaySettings.autoArtPaddingMode.equals("ECHO", ignoreCase = true),
@@ -6296,6 +6613,7 @@ private fun ProfilesSettingsContent(
                                     val isSelected = (renamingParentId ?: currentProf.parentId ?: Profile.DEFAULT_ID) == parentCandidate.id
                                     FilterChip(
                                         selected = isSelected,
+                                        border = menuFilterChipBorder(isSelected),
                                         onClick = { renamingParentId = parentCandidate.id },
                                         label = {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -6367,6 +6685,7 @@ private fun ProfilesSettingsContent(
                                 val count = prof.overrides.size
                                 FilterChip(
                                     selected = isSelected,
+                                    border = menuFilterChipBorder(isSelected),
                                     onClick = {
                                         moveSourceProfileId = prof.id
                                         val newTargets = profiles.filter { it.id != prof.id }
@@ -6402,6 +6721,7 @@ private fun ProfilesSettingsContent(
                                 val isSelected = prof.id == targetProf.id
                                 FilterChip(
                                     selected = isSelected,
+                                    border = menuFilterChipBorder(isSelected),
                                     onClick = {
                                         moveTargetProfileId = prof.id
                                     },

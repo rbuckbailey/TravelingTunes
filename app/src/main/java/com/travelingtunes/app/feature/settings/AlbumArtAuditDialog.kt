@@ -30,6 +30,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import com.travelingtunes.app.core.theme.menuFilterChipBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -147,6 +148,7 @@ fun AlbumArtAuditDialog(
                     item {
                         FilterChip(
                             selected = selectedFilter == "ALL",
+                            border = menuFilterChipBorder(selectedFilter == "ALL"),
                             onClick = { selectedFilter = "ALL" },
                             label = { Text("All (${report.items.size})") }
                         )
@@ -154,6 +156,7 @@ fun AlbumArtAuditDialog(
                     item {
                         FilterChip(
                             selected = selectedFilter == "FAILED",
+                            border = menuFilterChipBorder(selectedFilter == "FAILED"),
                             onClick = { selectedFilter = "FAILED" },
                             label = { Text("Failed (${report.failedCount})") }
                         )
@@ -161,6 +164,7 @@ fun AlbumArtAuditDialog(
                     item {
                         FilterChip(
                             selected = selectedFilter == "SUCCESS",
+                            border = menuFilterChipBorder(selectedFilter == "SUCCESS"),
                             onClick = { selectedFilter = "SUCCESS" },
                             label = { Text("Downloaded (${report.successCount})") }
                         )

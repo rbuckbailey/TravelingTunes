@@ -31,6 +31,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import com.travelingtunes.app.core.theme.menuFilterChipBorder
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -169,6 +170,7 @@ fun DuplicateTrackIdentifierScreen(
                 ).forEach { (threshold, label) ->
                     FilterChip(
                         selected = minLikelihoodThreshold == threshold,
+                        border = menuFilterChipBorder(minLikelihoodThreshold == threshold),
                         onClick = { minLikelihoodThreshold = threshold },
                         label = { Text(label, fontSize = 12.sp) }
                     )

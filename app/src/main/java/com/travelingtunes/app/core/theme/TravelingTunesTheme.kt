@@ -1,12 +1,15 @@
 package com.travelingtunes.app.core.theme
 
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import com.travelingtunes.app.core.model.ColorTheme
 import com.travelingtunes.app.core.model.DisplaySettings
@@ -779,3 +782,18 @@ fun resolveActiveTheme(
 fun Color.luminance(): Float {
     return 0.2126f * red + 0.7152f * green + 0.0722f * blue
 }
+
+@Composable
+fun menuFilterChipBorder(
+    selected: Boolean,
+    enabled: Boolean = true,
+    selectedBorderColor: Color = MaterialTheme.colorScheme.primary,
+    selectedBorderWidth: Dp = 1.5.dp
+) = FilterChipDefaults.filterChipBorder(
+    enabled = enabled,
+    selected = selected,
+    borderColor = Color.Transparent,
+    borderWidth = 0.dp,
+    selectedBorderColor = selectedBorderColor,
+    selectedBorderWidth = selectedBorderWidth
+)

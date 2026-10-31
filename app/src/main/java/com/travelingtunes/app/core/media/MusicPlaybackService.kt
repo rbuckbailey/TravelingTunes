@@ -84,6 +84,9 @@ class MusicPlaybackService : MediaLibraryService() {
         var activeAutoSafeZoneRatio: Float = 0.80f
 
         @Volatile
+        var activeAutoAlignment: ArtAlignmentPosition = ArtAlignmentPosition.CENTER
+
+        @Volatile
         var activeAutoDisplaySizeHintPx: Int = -1
 
         @Volatile
@@ -113,6 +116,38 @@ class MusicPlaybackService : MediaLibraryService() {
                 return null
             }
             return checkBundle(extras) ?: checkBundle(hints) ?: false
+        }
+
+        fun getActiveAutoDisplayDimensions(context: Context?): Pair<Int, Int>? {
+            if (context == null) return null
+            return try {
+                val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+                    ?: return null
+                val displays = dm.displays ?: return null
+                val gearheadDisplays = displays.filter { display ->
+                    val str = display.toString()
+                    val name = display.name.orEmpty()
+                    str.contains("com.google.android.projection.gearhead", ignoreCase = true) || name.contains("gearhead", ignoreCase = true)
+                }
+                val activeDisplay = gearheadDisplays.firstOrNull { display ->
+                    val str = display.toString()
+                    val name = display.name.orEmpty()
+                    (str.contains("Dashboard", ignoreCase = true) || name.contains("Dashboard", ignoreCase = true) ||
+                     str.contains("MediaWidget", ignoreCase = true) || name.contains("MediaWidget", ignoreCase = true) ||
+                     str.contains("MediaService", ignoreCase = true) || name.contains("MediaService", ignoreCase = true) ||
+                     str.contains("/lon", ignoreCase = true)) &&
+                     display.state == android.view.Display.STATE_ON
+                } ?: gearheadDisplays.firstOrNull { it.state == android.view.Display.STATE_ON }
+
+                if (activeDisplay != null) {
+                    val p = android.graphics.Point()
+                    @Suppress("DEPRECATION")
+                    activeDisplay.getRealSize(p)
+                    if (p.x > 0 && p.y > 0) Pair(p.x, p.y) else null
+                } else null
+            } catch (_: Exception) {
+                null
+            }
         }
 
         fun detectAutoPanelTypeFromDisplayManager(context: Context?): AutoPanelType? {
@@ -203,53 +238,46 @@ class MusicPlaybackService : MediaLibraryService() {
                     activeAutoDisplaySizeHintPx = sizeHintPx
                 }
 
-                val dmType = detectAutoPanelTypeFromDisplayManager(context)
-                val resolvedType = if (sizeHintPx > 0) {
-                    if (sizeHintPx > 320 && !hasMapsSuggestions) {
-                        AutoPanelType.FULL_LANDSCAPE
-                    } else if (hasMapsSuggestions) {
-                        AutoPanelType.SMALL_PORTRAIT_MAPS
-                    } else {
-                        AutoPanelType.SMALL_PORTRAIT
-                    }
-                } else {
-                    dmType ?: ArtCropFillHelper.determineAutoPanelType(
-                        extras = extras,
-                        connectionHints = hints,
-                        hasMapsSuggestions = hasMapsSuggestions,
-                        safeZoneRatio = currentAutoDisplaySettings.autoSafeZoneRatio
-                    )
-                }
+                val dimensions = getActiveAutoDisplayDimensions(context)
+                val width = dimensions?.first ?: 0
+                val height = dimensions?.second ?: 0
 
-                val resolvedRatio = if (resolvedType == AutoPanelType.FULL_LANDSCAPE) {
-                    1.0f
-                } else if (resolvedType == AutoPanelType.SMALL_PORTRAIT_MAPS || hasMapsSuggestions) {
-                    currentAutoDisplaySettings.autoSafeZoneRatio.coerceIn(0.60f, 0.80f)
-                } else {
-                    if (currentAutoDisplaySettings.autoAdaptiveScaling) {
-                        1.0f
-                    } else {
-                        currentAutoDisplaySettings.autoSafeZoneRatio.coerceIn(0.60f, 0.80f)
-                    }
+                val (dynamicRatio, dynamicAlignment) = ArtCropFillHelper.calculateDynamicAutoRatio(
+                    width = width,
+                    height = height,
+                    sizeHintPx = sizeHintPx,
+                    hasMapsSuggestions = hasMapsSuggestions,
+                    userSettingRatio = currentAutoDisplaySettings.autoSafeZoneRatio,
+                    userMapsSettingRatio = currentAutoDisplaySettings.autoMapsSafeZoneRatio,
+                    autoAdaptiveScaling = currentAutoDisplaySettings.autoAdaptiveScaling
+                )
+
+                val resolvedType = when {
+                    sizeHintPx > 360 || (width > 0 && height > 0 && width.toFloat() / height >= 1.25f) -> AutoPanelType.FULL_LANDSCAPE
+                    hasMapsSuggestions -> AutoPanelType.SMALL_PORTRAIT_MAPS
+                    else -> AutoPanelType.SMALL_PORTRAIT
                 }
 
                 val previousType = activeAutoPanelType
                 val previousRatio = activeAutoSafeZoneRatio
+                val previousAlignment = activeAutoAlignment
                 val previousMapsSuggestions = activeAutoHasMapsSuggestions
 
                 activeAutoPanelType = resolvedType
-                activeAutoSafeZoneRatio = resolvedRatio
+                activeAutoSafeZoneRatio = dynamicRatio
+                activeAutoAlignment = dynamicAlignment
 
                 val typeChanged = previousType != resolvedType
-                val ratioChanged = Math.abs(previousRatio - resolvedRatio) > 0.04f
+                val ratioChanged = Math.abs(previousRatio - dynamicRatio) > 0.03f
+                val alignmentChanged = previousAlignment != dynamicAlignment
                 val suggestionsChanged = previousMapsSuggestions != hasMapsSuggestions
 
-                if (typeChanged || ratioChanged || suggestionsChanged) {
+                if (typeChanged || ratioChanged || alignmentChanged || suggestionsChanged) {
                     context?.let { AutoArtworkCache.clearCache(it) }
                     artworkBytesCache.evictAll()
                     android.util.Log.i(
                         "AutoDisplayDiag",
-                        "Panel state changed ($previousType @ $previousRatio, maps=$previousMapsSuggestions -> $resolvedType @ $resolvedRatio, maps=$hasMapsSuggestions). Debouncing artwork refresh..."
+                        "Panel state changed ($previousType @ $previousRatio [$previousAlignment], maps=$previousMapsSuggestions -> $resolvedType @ $dynamicRatio [$dynamicAlignment], maps=$hasMapsSuggestions). Refreshing artwork..."
                     )
                     instance?.let { svc ->
                         autoDisplayUpdateJob?.cancel()
@@ -262,7 +290,7 @@ class MusicPlaybackService : MediaLibraryService() {
 
                 android.util.Log.d(
                     "AutoDisplayDiag",
-                    "Updated active Auto session hints: sizeHintPx=$sizeHintPx, panelType=$resolvedType (from DM=$dmType), safeZoneRatio=$resolvedRatio, hasMapsSuggestions=$hasMapsSuggestions"
+                    "Updated active Auto session hints: sizeHintPx=$sizeHintPx, panelType=$resolvedType, safeZoneRatio=$dynamicRatio [$dynamicAlignment], hasMapsSuggestions=$hasMapsSuggestions"
                 )
             }
         }
@@ -2180,23 +2208,20 @@ fun processAutoArtworkBytes(
     bytes: ByteArray,
     stretchArt: Boolean,
     panelType: AutoPanelType = AutoPanelType.SMALL_PORTRAIT,
-    safeZoneRatio: Float = 0.60f
+    safeZoneRatio: Float = MusicPlaybackService.activeAutoSafeZoneRatio,
+    alignment: ArtAlignmentPosition = MusicPlaybackService.activeAutoAlignment
 ): ByteArray {
     if (bytes.isEmpty()) return bytes
     return try {
         val bmp = com.travelingtunes.app.feature.player.decodeSampledBitmapFromByteArray(bytes, 800, 800) ?: return bytes
         val mode = if (stretchArt) ArtCropFillMode.STRETCH else ArtCropFillMode.FILL
-        val effectiveRatio = when (panelType) {
-            AutoPanelType.FULL_LANDSCAPE -> 1.0f
-            AutoPanelType.SMALL_PORTRAIT_MAPS -> safeZoneRatio.coerceIn(0.55f, 0.65f)
-            AutoPanelType.SMALL_PORTRAIT -> safeZoneRatio.coerceIn(0.65f, 0.80f)
-        }
         val canvasBmp = ArtCropFillHelper.processAutoArtworkForPanel(
             original = bmp,
             panelType = panelType,
             mode = mode,
             canvasDim = 800,
-            safeZoneRatio = effectiveRatio
+            safeZoneRatio = safeZoneRatio,
+            alignment = alignment
         )
         val stream = java.io.ByteArrayOutputStream()
         canvasBmp.compress(Bitmap.CompressFormat.JPEG, 85, stream)
@@ -2216,19 +2241,16 @@ fun getArtworkBytesForSong(
     song: Song,
     stretchArt: Boolean = false,
     panelType: AutoPanelType? = null,
-    safeZoneRatio: Float = 0.60f
+    safeZoneRatio: Float = MusicPlaybackService.activeAutoSafeZoneRatio
 ): ByteArray? {
     val effectivePanelType = panelType
         ?: MusicPlaybackService.activeAutoPanelType
         ?: ArtCropFillHelper.determineAutoPanelType(
             safeZoneRatio = safeZoneRatio
         )
-    val effectiveRatio = when (effectivePanelType) {
-        AutoPanelType.FULL_LANDSCAPE -> 1.0f
-        AutoPanelType.SMALL_PORTRAIT_MAPS -> safeZoneRatio.coerceIn(0.55f, 0.65f)
-        AutoPanelType.SMALL_PORTRAIT -> safeZoneRatio.coerceIn(0.65f, 0.80f)
-    }
-    val cacheKey = song.id xor (effectivePanelType.ordinal.toLong() shl 32)
+    val effectiveRatio = safeZoneRatio
+    val alignment = MusicPlaybackService.activeAutoAlignment
+    val cacheKey = song.id xor (effectivePanelType.ordinal.toLong() shl 32) xor ((effectiveRatio * 100).toLong() shl 16) xor (alignment.ordinal.toLong() shl 48)
     val cachedBytes = artworkBytesCache[cacheKey]
     if (cachedBytes != null && cachedBytes.isNotEmpty()) {
         return cachedBytes
@@ -2305,26 +2327,41 @@ fun getEffectiveAutoSafeZoneRatio(
     extras: Bundle? = null,
     connectionHints: Bundle? = null,
     panelType: AutoPanelType? = null,
-    hasMapsSuggestions: Boolean = false
+    hasMapsSuggestions: Boolean = false,
+    context: Context? = null
 ): Float {
     if (!settings.autoAdaptiveScaling) {
         return settings.autoSafeZoneRatio
     }
 
-    val activeType = panelType
-        ?: (if (extras != null || connectionHints != null) ArtCropFillHelper.determineAutoPanelType(extras = extras, connectionHints = connectionHints, safeZoneRatio = settings.autoSafeZoneRatio) else null)
-        ?: MusicPlaybackService.activeAutoPanelType
+    val dimensions = MusicPlaybackService.getActiveAutoDisplayDimensions(context ?: MusicPlaybackService.instance)
+    val width = dimensions?.first ?: 0
+    val height = dimensions?.second ?: 0
+
+    val sizeHintPx = when {
+        extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")
+        extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")
+        extras?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true -> extras.getInt("EXTRA_MEDIA_ART_SIZE_HINT_PX")
+        connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true -> connectionHints.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")
+        connectionHints?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true -> connectionHints.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")
+        connectionHints?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true -> connectionHints.getInt("EXTRA_MEDIA_ART_SIZE_HINT_PX")
+        else -> MusicPlaybackService.activeAutoDisplaySizeHintPx
+    }
+
     val activeSuggestions = hasMapsSuggestions || MusicPlaybackService.activeAutoHasMapsSuggestions
 
-    if (activeType == AutoPanelType.FULL_LANDSCAPE) {
-        return 1.0f
-    }
+    val (dynamicRatio, dynamicAlignment) = ArtCropFillHelper.calculateDynamicAutoRatio(
+        width = width,
+        height = height,
+        sizeHintPx = sizeHintPx,
+        hasMapsSuggestions = activeSuggestions,
+        userSettingRatio = settings.autoSafeZoneRatio,
+        userMapsSettingRatio = settings.autoMapsSafeZoneRatio,
+        autoAdaptiveScaling = settings.autoAdaptiveScaling
+    )
 
-    if (activeType == AutoPanelType.SMALL_PORTRAIT_MAPS || activeSuggestions) {
-        return 0.60f
-    }
-
-    return settings.autoSafeZoneRatio.coerceIn(0.65f, 0.80f)
+    MusicPlaybackService.activeAutoAlignment = dynamicAlignment
+    return dynamicRatio
 }
 
 fun grantAutoUriPermissions(context: Context, uri: Uri?) {

@@ -129,7 +129,11 @@ data class Profile(
             overrides = mapOf(
                 "DISPLAY_artDisplayLayout" to "DOCKED",
                 "artDisplayLayout" to "DOCKED",
-                "ART_LAYOUT_DOCKED" to "true"
+                "ART_LAYOUT_DOCKED" to "true",
+                "DISPLAY_separateTouchZones" to "true",
+                "separateTouchZones" to "true",
+                "DISPLAY_edgeButtonRadialMenu" to "true",
+                "edgeButtonRadialMenu" to "true"
             ),
             parentId = DEFAULT_ID,
             emoji = "🖼️"
@@ -273,9 +277,14 @@ data class Profile(
                     TRAVELING_ID -> profile.copy(parentId = DEFAULT_ID)
                     DRIVING_ID -> profile.copy(parentId = TRAVELING_ID)
                     TRANSIT_ID -> profile.copy(parentId = TRAVELING_ID)
-                    DOCKED_ID -> profile.copy(parentId = DEFAULT_ID)
-                    UNDOCKED_ID -> profile.copy(parentId = DEFAULT_ID)
-                    "dock" -> profile.copy(parentId = DEFAULT_ID)
+                    DOCKED_ID, "dock" -> {
+                        val merged = DOCKED.overrides + profile.overrides
+                        profile.copy(parentId = DEFAULT_ID, overrides = merged)
+                    }
+                    UNDOCKED_ID -> {
+                        val merged = UNDOCKED.overrides + profile.overrides
+                        profile.copy(parentId = DEFAULT_ID, overrides = merged)
+                    }
                     else -> profile
                 }
             }
@@ -342,6 +351,9 @@ object ProfileHierarchyHelper {
         currentStackIds: List<String>,
         allProfiles: List<Profile>
     ): List<String> {
+        if (toggledProfileId == Profile.DEFAULT_ID) {
+            return listOf(Profile.DEFAULT_ID)
+        }
         val toggledProfile = allProfiles.find { it.id == toggledProfileId } ?: return currentStackIds
 
         val isCurrentlyActive = currentStackIds.contains(toggledProfileId)
@@ -350,6 +362,7 @@ object ProfileHierarchyHelper {
             return newStack.ifEmpty { listOf(Profile.DEFAULT_ID) }
         } else {
             val remainingIds = currentStackIds.filterNot { id ->
+                if (id == Profile.DEFAULT_ID) return@filterNot true
                 val existingProfile = allProfiles.find { it.id == id }
                 existingProfile != null && isMutuallyExclusive(toggledProfile, existingProfile, allProfiles)
             }

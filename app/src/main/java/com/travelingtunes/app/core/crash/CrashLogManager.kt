@@ -157,6 +157,44 @@ object CrashLogManager {
         }
     }
 
+    fun getAppCrashLogHistoryText(context: Context): String {
+        val crashDir = File(context.filesDir, CRASH_DIR_NAME)
+        if (!crashDir.exists()) return "No app crash logs recorded."
+        val files = crashDir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("crash_") }
+            ?.sortedByDescending { it.lastModified() } ?: emptyList()
+
+        val appCrashFiles = files.filter { file ->
+            val text = try { file.readText() } catch (_: Exception) { "" }
+            !text.contains("Playback Error")
+        }
+
+        if (appCrashFiles.isEmpty()) return "No app crash logs recorded."
+
+        return appCrashFiles.joinToString("\n\n-----------------------------------------\n\n") { file ->
+            try { file.readText() } catch (_: Exception) { "Error reading ${file.name}" }
+        }
+    }
+
+    fun getPlaybackErrorLogHistoryText(context: Context): String {
+        val crashDir = File(context.filesDir, CRASH_DIR_NAME)
+        if (!crashDir.exists()) return "No playback error logs recorded."
+        val files = crashDir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("crash_") }
+            ?.sortedByDescending { it.lastModified() } ?: emptyList()
+
+        val playbackErrorFiles = files.filter { file ->
+            val text = try { file.readText() } catch (_: Exception) { "" }
+            text.contains("Playback Error")
+        }
+
+        if (playbackErrorFiles.isEmpty()) return "No playback error logs recorded."
+
+        return playbackErrorFiles.joinToString("\n\n-----------------------------------------\n\n") { file ->
+            try { file.readText() } catch (_: Exception) { "Error reading ${file.name}" }
+        }
+    }
+
     fun clearCrashLogs(context: Context) {
         try {
             val crashDir = File(context.filesDir, CRASH_DIR_NAME)
@@ -167,6 +205,40 @@ object CrashLogManager {
             Log.i(TAG, "All crash logs cleared.")
         } catch (e: Exception) {
             Log.e(TAG, "Error clearing crash logs", e)
+        }
+    }
+
+    fun clearAppCrashLogs(context: Context) {
+        try {
+            val crashDir = File(context.filesDir, CRASH_DIR_NAME)
+            if (crashDir.exists()) {
+                crashDir.listFiles()?.forEach { file ->
+                    val text = try { file.readText() } catch (_: Exception) { "" }
+                    if (!text.contains("Playback Error")) {
+                        file.delete()
+                    }
+                }
+            }
+            Log.i(TAG, "App crash logs cleared.")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error clearing app crash logs", e)
+        }
+    }
+
+    fun clearPlaybackErrorLogs(context: Context) {
+        try {
+            val crashDir = File(context.filesDir, CRASH_DIR_NAME)
+            if (crashDir.exists()) {
+                crashDir.listFiles()?.forEach { file ->
+                    val text = try { file.readText() } catch (_: Exception) { "" }
+                    if (text.contains("Playback Error")) {
+                        file.delete()
+                    }
+                }
+            }
+            Log.i(TAG, "Playback error logs cleared.")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error clearing playback error logs", e)
         }
     }
 

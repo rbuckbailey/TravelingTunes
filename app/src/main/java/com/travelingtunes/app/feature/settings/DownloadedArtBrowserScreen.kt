@@ -64,6 +64,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import com.travelingtunes.app.core.theme.menuFilterChipBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -562,6 +563,7 @@ fun DownloadedArtBrowserScreen(
                     item {
                         FilterChip(
                             selected = selectedFilter == "ALL",
+                            border = menuFilterChipBorder(selectedFilter == "ALL"),
                             onClick = { selectedFilter = "ALL" },
                             label = { Text("All (${allAlbums.size})") }
                         )
@@ -569,6 +571,7 @@ fun DownloadedArtBrowserScreen(
                     item {
                         FilterChip(
                             selected = selectedFilter == "DOWNLOADED",
+                            border = menuFilterChipBorder(selectedFilter == "DOWNLOADED"),
                             onClick = { selectedFilter = "DOWNLOADED" },
                             label = { Text("Downloaded (${allAlbums.count { it.artType == ArtworkType.DOWNLOADED }})") }
                         )
@@ -576,6 +579,7 @@ fun DownloadedArtBrowserScreen(
                     item {
                         FilterChip(
                             selected = selectedFilter == "EMBEDDED",
+                            border = menuFilterChipBorder(selectedFilter == "EMBEDDED"),
                             onClick = { selectedFilter = "EMBEDDED" },
                             label = { Text("Embedded (${allAlbums.count { it.artType == ArtworkType.EMBEDDED }})") }
                         )
@@ -583,6 +587,7 @@ fun DownloadedArtBrowserScreen(
                     item {
                         FilterChip(
                             selected = selectedFilter == "MISSING",
+                            border = menuFilterChipBorder(selectedFilter == "MISSING"),
                             onClick = { selectedFilter = "MISSING" },
                             label = { Text("Missing (${allAlbums.count { it.artType == ArtworkType.MISSING }})") }
                         )

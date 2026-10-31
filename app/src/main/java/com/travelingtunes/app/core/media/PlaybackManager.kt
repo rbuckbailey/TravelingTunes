@@ -133,6 +133,29 @@ class PlaybackManager(
     private val _actionHudText = MutableStateFlow<String?>(null)
     val actionHudText: StateFlow<String?> = _actionHudText.asStateFlow()
 
+    val audioFormatInfo: String
+        get() {
+            val format = try { player.audioFormat } catch (_: Exception) { null }
+            if (format == null) return "Engine Idle / No Active Stream"
+            val mime = format.sampleMimeType?.removePrefix("audio/")?.uppercase() ?: "PCM"
+            val sr = if (format.sampleRate > 0) "${format.sampleRate} Hz" else "44,100 Hz"
+            val ch = if (format.channelCount > 0) "${format.channelCount} ch" else "2 ch"
+            val bitrate = if (format.bitrate > 0) " (${format.bitrate / 1000} kbps)" else ""
+            return "$mime $sr, $ch$bitrate".trim()
+        }
+
+    val playbackStateInfo: String
+        get() {
+            val stateName = when (try { player.playbackState } catch (_: Exception) { -1 }) {
+                androidx.media3.common.Player.STATE_BUFFERING -> "Buffering"
+                androidx.media3.common.Player.STATE_READY -> if (isPlaying.value) "Playing" else "Paused"
+                androidx.media3.common.Player.STATE_ENDED -> "Ended"
+                androidx.media3.common.Player.STATE_IDLE -> "Idle"
+                else -> "Stopped"
+            }
+            return stateName
+        }
+
     fun showActionHud(text: String) {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -269,6 +292,16 @@ class PlaybackManager(
                 threadName = "PlaybackManager/ExoPlayer",
                 extraInfo = extraInfo
             )
+
+            val trackTitle = currentSong?.title ?: currentItem?.mediaMetadata?.title?.toString() ?: "Track"
+            val isContainerError = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                                   error.cause is androidx.media3.exoplayer.source.UnrecognizedInputFormatException
+            val hudMessage = if (isContainerError) {
+                "File corrupted or unsupported format: $trackTitle"
+            } else {
+                "Playback error: $trackTitle"
+            }
+            _actionHudText.value = hudMessage
 
             val isWmaSong = currentSong?.fileName?.lowercase()?.endsWith(".wma") == true ||
                             currentSong?.contentUri?.toString()?.lowercase()?.contains(".wma") == true ||
@@ -1362,7 +1395,7 @@ class PlaybackManager(
                     // and causes Android Auto / MediaController "Next" commands to jump to random indices.
                     player.shuffleModeEnabled = false
 
-                    val currentPos = if (clearPriorSongs || resetPosition) 0L else try { player.currentPosition.coerceAtLeast(0L) } catch (_: Exception) { 0L }
+                    val currentPos = if (resetPosition) 0L else try { player.currentPosition.coerceAtLeast(0L) } catch (_: Exception) { 0L }
                     val wasPlaying = _isPlaying.value || (try { player.playWhenReady && player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED } catch (_: Exception) { false })
                     player.setMediaItems(mediaItems, newCurrentIndex, currentPos)
                     player.prepare()

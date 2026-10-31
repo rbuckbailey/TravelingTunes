@@ -343,6 +343,54 @@ object ArtCropFillHelper {
         }
     }
 
+    fun calculateDynamicAutoRatio(
+        width: Int = 0,
+        height: Int = 0,
+        sizeHintPx: Int = -1,
+        hasMapsSuggestions: Boolean = false,
+        userSettingRatio: Float = 0.80f,
+        userMapsSettingRatio: Float = 0.60f,
+        autoAdaptiveScaling: Boolean = true
+    ): Pair<Float, ArtAlignmentPosition> {
+        if (!autoAdaptiveScaling) {
+            return if (hasMapsSuggestions) {
+                Pair(userMapsSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.BOTTOM_CENTER)
+            } else {
+                Pair(userSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.CENTER)
+            }
+        }
+
+        if (sizeHintPx > 360) {
+            return Pair(0.95f, ArtAlignmentPosition.CENTER)
+        }
+
+        if (width > 0 && height > 0) {
+            val aspectRatio = width.toFloat() / height.toFloat()
+            // 1. Dedicated Artwork Box (Widescreen display or side-by-side tile: AR >= 1.25 or width >= 500)
+            if (aspectRatio >= 1.25f || width >= 500) {
+                return Pair(0.95f, ArtAlignmentPosition.CENTER)
+            }
+
+            // 2. Overlaid / Travel Suggestions Tile (Controls/title overlay bottom & suggestions card top)
+            if (hasMapsSuggestions) {
+                return Pair(userMapsSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.BOTTOM_CENTER)
+            }
+
+            return when {
+                aspectRatio < 0.90f -> Pair(0.70f, ArtAlignmentPosition.TOP_CENTER) // Narrow vertical tile
+                height in 1..340 -> Pair(0.75f, ArtAlignmentPosition.TOP_CENTER)   // Short tile (controls overlay bottom 25%)
+                height in 341..480 -> Pair(0.82f, ArtAlignmentPosition.CENTER)      // Medium tile
+                else -> Pair(userSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.CENTER) // Standard split-screen tile
+            }
+        }
+
+        return if (hasMapsSuggestions) {
+            Pair(userMapsSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.BOTTOM_CENTER)
+        } else {
+            Pair(userSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.CENTER)
+        }
+    }
+
     fun determineAutoPanelType(
         surfaceContainer: SurfaceContainer? = null,
         configuration: android.content.res.Configuration? = null,
@@ -586,31 +634,37 @@ object ArtCropFillHelper {
         panelType: AutoPanelType,
         mode: ArtCropFillMode = ArtCropFillMode.FILL,
         canvasDim: Int = 800,
-        safeZoneRatio: Float = 0.80f
+        safeZoneRatio: Float = 0.80f,
+        alignment: ArtAlignmentPosition = ArtAlignmentPosition.CENTER
     ): Bitmap {
         return when (panelType) {
             AutoPanelType.FULL_LANDSCAPE -> {
-                // Full-Screen Media Player: Displays the whole scaled square artwork directly without letterboxes or crop
-                if (original.width == canvasDim && original.height == canvasDim) {
-                    original
+                if (safeZoneRatio >= 0.95f) {
+                    if (original.width == canvasDim && original.height == canvasDim) {
+                        original
+                    } else {
+                        Bitmap.createScaledBitmap(original, canvasDim, canvasDim, true)
+                    }
                 } else {
-                    Bitmap.createScaledBitmap(original, canvasDim, canvasDim, true)
+                    processAutoDashboardCanvas(
+                        original = original,
+                        mode = mode,
+                        canvasDim = canvasDim,
+                        safeZoneRatio = safeZoneRatio,
+                        alignment = alignment
+                    )
                 }
             }
             AutoPanelType.SMALL_PORTRAIT -> {
-                // Portrait small panel without suggestions: Album art square fits side-to-side (short dimension),
-                // centered with letterboxed filler (STRETCH/BLUR/ECHO/FILL) filling top and bottom margins
                 processAutoDashboardCanvas(
                     original = original,
                     mode = mode,
                     canvasDim = canvasDim,
-                    safeZoneRatio = safeZoneRatio.coerceIn(0.65f, 0.80f),
-                    alignment = ArtAlignmentPosition.CENTER
+                    safeZoneRatio = safeZoneRatio.coerceIn(0.55f, 1.00f),
+                    alignment = alignment
                 )
             }
             AutoPanelType.SMALL_PORTRAIT_MAPS -> {
-                // Portrait small panel with suggestions cutting off top:
-                // Preprocess artwork at safeZoneRatio, bottom-aligned so it clears top suggestions cards
                 processAutoDashboardCanvas(
                     original = original,
                     mode = mode,

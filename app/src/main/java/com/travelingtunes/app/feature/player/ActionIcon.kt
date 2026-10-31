@@ -98,6 +98,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOn
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.RoundedCorner
 import androidx.compose.material.icons.filled.Settings
@@ -750,6 +751,8 @@ private fun getConfigOptionIconVector(optionKey: String): Pair<ImageVector, Imag
         "DISPLAY_titleDropShadow" -> Icons.Default.Layers to Icons.Default.Title
         "DISPLAY_titleSolidShadow" -> Icons.Default.CheckBoxOutlineBlank to Icons.Default.Title
         "DISPLAY_titleStrokeText" -> Icons.Default.BorderColor to Icons.Default.Title
+        "DISPLAY_titleVerticalAlignment" -> Icons.Default.VerticalAlignCenter to Icons.Default.Title
+        "DISPLAY_edgeButtonRadialMenu" -> Icons.Default.DonutLarge to Icons.Default.TouchApp
 
         // Art, HUD & Display
         "DISPLAY_showAlbumArt" -> Icons.Default.Image to null
@@ -826,7 +829,16 @@ private fun getConfigOptionIconVector(optionKey: String): Pair<ImageVector, Imag
         "NORMALIZATION_MODE_TRACK" -> Icons.AutoMirrored.Filled.VolumeUp to Icons.Default.MusicNote
 
         "ACTION_TOGGLE_REPEAT" -> Icons.Default.Repeat to null
+        "ACTION_REPEAT_OFF" -> Icons.Default.Repeat to null
+        "ACTION_REPEAT_SONG" -> Icons.Default.RepeatOn to null
+        "ACTION_REPEAT_ALBUM" -> Icons.Default.Repeat to Icons.Default.Album
+        "ACTION_REPEAT_ARTIST" -> Icons.Default.Repeat to Icons.Default.Person
+        "ACTION_REPEAT_GENRE" -> Icons.Default.Repeat to Icons.Default.MusicNote
+        "ACTION_REPEAT_FOLDER" -> Icons.Default.Repeat to Icons.Default.Folder
         "ACTION_TOGGLE_SHUFFLE" -> Icons.Default.Shuffle to null
+        "ACTION_SHUFFLE_OFF" -> Icons.Default.Shuffle to null
+        "ACTION_SHUFFLE_SONGS" -> Icons.Default.Shuffle to Icons.Default.MusicNote
+        "ACTION_SHUFFLE_ALBUMS" -> Icons.Default.Shuffle to Icons.Default.Album
         "ACTION_SHUFFLE_ALL_SONGS" -> Icons.Default.Shuffle to Icons.Default.MusicNote
         "ACTION_PLAY_CURRENT_ARTIST" -> Icons.Default.PlayArrow to Icons.Default.Person
         "ACTION_PLAY_CURRENT_ALBUM" -> Icons.Default.PlayArrow to Icons.Default.Album

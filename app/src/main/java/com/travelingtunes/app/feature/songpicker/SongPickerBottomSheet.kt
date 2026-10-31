@@ -69,6 +69,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import com.travelingtunes.app.core.theme.menuFilterChipBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -1232,13 +1233,16 @@ fun StreamingPlatformView(
             item {
                 FilterChip(
                     selected = selectedPlaylistFilter == null,
+                    border = menuFilterChipBorder(selectedPlaylistFilter == null),
                     onClick = { selectedPlaylistFilter = null },
                     label = { Text("All Tracks") }
                 )
             }
             items(playlists) { playlist ->
+                val isSelected = selectedPlaylistFilter == playlist
                 FilterChip(
-                    selected = selectedPlaylistFilter == playlist,
+                    selected = isSelected,
+                    border = menuFilterChipBorder(isSelected),
                     onClick = {
                         selectedPlaylistFilter = if (selectedPlaylistFilter == playlist) null else playlist
                     },
