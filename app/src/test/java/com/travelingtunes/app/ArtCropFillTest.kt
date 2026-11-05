@@ -136,14 +136,18 @@ class ArtCropFillTest {
 
     @Test
     fun testGetEffectiveAutoSafeZoneRatioForDisplayModes() {
-        val settings = com.travelingtunes.app.core.model.DisplaySettings(autoSafeZoneRatio = 0.80f, autoAdaptiveScaling = true)
+        val settings = com.travelingtunes.app.core.model.DisplaySettings(
+            autoSafeZoneRatio = 0.80f,
+            autoMapsSafeZoneRatio = 0.60f,
+            autoAdaptiveScaling = true
+        )
 
         val bundleLarge = org.mockito.Mockito.mock(android.os.Bundle::class.java)
         org.mockito.Mockito.`when`(bundleLarge.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX")).thenReturn(true)
         org.mockito.Mockito.`when`(bundleLarge.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")).thenReturn(500)
 
         val ratioLarge = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(settings, extras = bundleLarge)
-        assertEquals(0.95f, ratioLarge, 0.001f)
+        assertEquals(1.00f, ratioLarge, 0.001f)
 
         val bundleSmall = org.mockito.Mockito.mock(android.os.Bundle::class.java)
         org.mockito.Mockito.`when`(bundleSmall.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX")).thenReturn(true)
@@ -156,32 +160,42 @@ class ArtCropFillTest {
             settings,
             panelType = AutoPanelType.FULL_LANDSCAPE
         )
-        assertEquals(0.80f, ratioLandscape, 0.001f)
+        assertEquals(1.00f, ratioLandscape, 0.001f)
 
         val ratioPortrait = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(
             settings,
             panelType = AutoPanelType.SMALL_PORTRAIT
         )
         assertEquals(0.80f, ratioPortrait, 0.001f)
+
+        val ratioMaps = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(
+            settings,
+            panelType = AutoPanelType.SMALL_PORTRAIT_MAPS
+        )
+        assertEquals(0.60f, ratioMaps, 0.001f)
     }
 
     @Test
     fun testSuggestionDismissalTransitionsToFullScreenRatio() {
-        val settings = com.travelingtunes.app.core.model.DisplaySettings(autoSafeZoneRatio = 0.80f, autoAdaptiveScaling = true)
+        val settings = com.travelingtunes.app.core.model.DisplaySettings(
+            autoSafeZoneRatio = 0.85f,
+            autoMapsSafeZoneRatio = 0.55f,
+            autoAdaptiveScaling = true
+        )
 
         val ratioWithSuggestions = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(
             settings = settings,
             panelType = AutoPanelType.SMALL_PORTRAIT_MAPS,
             hasMapsSuggestions = true
         )
-        assertEquals(0.60f, ratioWithSuggestions, 0.001f)
+        assertEquals(0.55f, ratioWithSuggestions, 0.001f)
 
         val ratioDismissed = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(
             settings = settings,
             panelType = AutoPanelType.SMALL_PORTRAIT,
             hasMapsSuggestions = false
         )
-        assertEquals(0.80f, ratioDismissed, 0.001f)
+        assertEquals(0.85f, ratioDismissed, 0.001f)
     }
 
     @Test

@@ -138,6 +138,7 @@ object SettingsBackupHelper {
                 displayLines.add("    \"autoCategoryOrder\": \"${display.autoCategoryOrder.joinToString(",") { it.name }}\"")
                 displayLines.add("    \"autoShowAlbumArt\": ${display.autoShowAlbumArt}")
                 displayLines.add("    \"autoSafeZoneRatio\": ${display.autoSafeZoneRatio}")
+                displayLines.add("    \"autoMapsSafeZoneRatio\": ${display.autoMapsSafeZoneRatio}")
                 displayLines.add("    \"autoArtPaddingMode\": \"${display.autoArtPaddingMode}\"")
                 displayLines.add("    \"autoAdaptiveScaling\": ${display.autoAdaptiveScaling}")
                 displayLines.add("    \"autoAlbumStyleGrid\": ${display.autoAlbumStyleGrid}")

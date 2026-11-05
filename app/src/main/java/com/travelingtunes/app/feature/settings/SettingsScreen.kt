@@ -4908,14 +4908,30 @@ private fun AndroidAutoSettingsContent(
 
                         HorizontalDivider(modifier = Modifier.padding(bottom = 12.dp))
 
-                        val currentPercent = (displaySettings.autoSafeZoneRatio * 100).toInt()
+                        // Size 1: Full Screen View (Always 100% Original Art)
                         Text(
-                            text = "Safe Zone Scale for Small Views: $currentPercent%",
+                            text = "Full Screen View: 100% (Original Art)",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Letterboxes artwork in small split-screen views so auto-cropping won't clip artwork edges.",
+                            text = "Full screen view always uses the original artwork at 100% full scale.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(modifier = Modifier.padding(bottom = 12.dp))
+
+                        // Size 2: Scale for Split View without Suggestions
+                        val currentPercent = (displaySettings.autoSafeZoneRatio * 100).toInt()
+                        Text(
+                            text = "Scale for Split View without Suggestions: $currentPercent%",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Safe-zone artwork scale for split-screen views when maps or travel suggestions are not shown.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -4939,8 +4955,8 @@ private fun AndroidAutoSettingsContent(
                             val presetValues = listOf(
                                 0.50f to "50% (Compact)",
                                 0.65f to "65% (Small Split)",
-                                0.80f to "80% (Balanced Default)",
-                                1.00f to "100% (Full Square)"
+                                0.80f to "80% (Default)",
+                                1.00f to "100% (Full)"
                             )
                             presetValues.forEach { (ratio, label) ->
                                 val isSelected = Math.abs(displaySettings.autoSafeZoneRatio - ratio) < 0.02f
@@ -4949,6 +4965,57 @@ private fun AndroidAutoSettingsContent(
                                     border = menuFilterChipBorder(isSelected),
                                     onClick = {
                                         onUpdateDisplaySettings(displaySettings.copy(autoSafeZoneRatio = ratio))
+                                    },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+                        HorizontalDivider(modifier = Modifier.padding(bottom = 12.dp))
+
+                        // Size 3: Scale for Split View with Suggestions
+                        val mapsPercent = (displaySettings.autoMapsSafeZoneRatio * 100).toInt()
+                        Text(
+                            text = "Scale for Split View with Suggestions: $mapsPercent%",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Safe-zone artwork scale for split-screen views when maps or travel suggestions card is shown.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        var localAutoMapsSafeZoneRatio by remember(displaySettings.autoMapsSafeZoneRatio) { mutableFloatStateOf(displaySettings.autoMapsSafeZoneRatio) }
+                        Slider(
+                            value = localAutoMapsSafeZoneRatio,
+                            onValueChange = { newValue -> localAutoMapsSafeZoneRatio = newValue },
+                            onValueChangeFinished = {
+                                onUpdateDisplaySettings(displaySettings.copy(autoMapsSafeZoneRatio = localAutoMapsSafeZoneRatio))
+                            },
+                            valueRange = 0.20f..1.00f,
+                            steps = 79
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        ) {
+                            val mapsPresetValues = listOf(
+                                0.50f to "50% (Compact)",
+                                0.60f to "60% (Default)",
+                                0.75f to "75% (Medium)",
+                                1.00f to "100% (Full)"
+                            )
+                            mapsPresetValues.forEach { (ratio, label) ->
+                                val isSelected = Math.abs(displaySettings.autoMapsSafeZoneRatio - ratio) < 0.02f
+                                FilterChip(
+                                    selected = isSelected,
+                                    border = menuFilterChipBorder(isSelected),
+                                    onClick = {
+                                        onUpdateDisplaySettings(displaySettings.copy(autoMapsSafeZoneRatio = ratio))
                                     },
                                     label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                                 )
@@ -5004,20 +5071,6 @@ private fun AndroidAutoSettingsContent(
                             FilterChip(
                                 selected = isBlur,
                                 border = menuFilterChipBorder(isBlur),
-                                onClick = {
-                                    onUpdateDisplaySettings(displaySettings.copy(autoArtPaddingMode = "BLUR"))
-                                },
-                                label = { Text("Blurred Art", style = MaterialTheme.typography.labelSmall) }
-                            )
-                            FilterChip(
-                                selected = displaySettings.autoArtPaddingMode.equals("ECHO", ignoreCase = true),
-                                onClick = {
-                                    onUpdateDisplaySettings(displaySettings.copy(autoArtPaddingMode = "ECHO"))
-                                },
-                                label = { Text("Echo Art", style = MaterialTheme.typography.labelSmall) }
-                            )
-                            FilterChip(
-                                selected = displaySettings.autoArtPaddingMode.equals("BLUR", ignoreCase = true),
                                 onClick = {
                                     onUpdateDisplaySettings(displaySettings.copy(autoArtPaddingMode = "BLUR"))
                                 },

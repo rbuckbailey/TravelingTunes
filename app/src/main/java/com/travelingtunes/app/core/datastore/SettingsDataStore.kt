@@ -1684,7 +1684,7 @@ class SettingsDataStore(private val context: Context) {
                             "songItalic", "songUnderline", "albumBold", "albumItalic", "albumUnderline",
                             "titleShrinkInPortrait", "titleShrinkLong", "titleScrollLong", "autoSpeedVolumeEnabled",
                             "autoAmbientNoiseEnabled", "drivingModeEnabled", "pickerAlphabetBarOnLeft",
-                            "autoSafeZoneRatio", "autoAdaptiveScaling", "autoArtPaddingMode"
+                            "autoSafeZoneRatio", "autoMapsSafeZoneRatio", "autoAdaptiveScaling", "autoArtPaddingMode"
                         )
                         for (legKey in legacyDuplicates) {
                             updatedMap.remove(legKey)
@@ -2073,6 +2073,7 @@ class SettingsDataStore(private val context: Context) {
                     drivingModeEnabled = if (isAuto) dJson.optBoolean("drivingModeEnabled", currentDisplay.drivingModeEnabled) else currentDisplay.drivingModeEnabled,
                     autoEnableDrivingMode = if (isAuto) dJson.optBoolean("autoEnableDrivingMode", currentDisplay.autoEnableDrivingMode) else currentDisplay.autoEnableDrivingMode,
                     autoSafeZoneRatio = if (isAuto) dJson.optDouble("autoSafeZoneRatio", currentDisplay.autoSafeZoneRatio.toDouble()).toFloat() else currentDisplay.autoSafeZoneRatio,
+                    autoMapsSafeZoneRatio = if (isAuto) dJson.optDouble("autoMapsSafeZoneRatio", currentDisplay.autoMapsSafeZoneRatio.toDouble()).toFloat() else currentDisplay.autoMapsSafeZoneRatio,
                     autoArtPaddingMode = if (isAuto) dJson.optString("autoArtPaddingMode", currentDisplay.autoArtPaddingMode) else currentDisplay.autoArtPaddingMode,
                     pickerAlphabetBarOnLeft = if (isAuto) dJson.optBoolean("pickerAlphabetBarOnLeft", currentDisplay.pickerAlphabetBarOnLeft) else currentDisplay.pickerAlphabetBarOnLeft,
                     miniPlayerActionButtonOrder = if (isAuto) dJson.optString("miniPlayerActionButtonOrder", "")

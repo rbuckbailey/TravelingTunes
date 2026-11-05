@@ -2330,7 +2330,24 @@ fun getEffectiveAutoSafeZoneRatio(
     hasMapsSuggestions: Boolean = false,
     context: Context? = null
 ): Float {
+    val activeSuggestions = hasMapsSuggestions || MusicPlaybackService.activeAutoHasMapsSuggestions
+    val effectiveType = panelType ?: MusicPlaybackService.activeAutoPanelType
+
+    if (effectiveType == AutoPanelType.FULL_LANDSCAPE) {
+        return 1.00f
+    }
+
     if (!settings.autoAdaptiveScaling) {
+        return if (activeSuggestions || effectiveType == AutoPanelType.SMALL_PORTRAIT_MAPS) {
+            settings.autoMapsSafeZoneRatio
+        } else {
+            settings.autoSafeZoneRatio
+        }
+    }
+
+    if (effectiveType == AutoPanelType.SMALL_PORTRAIT_MAPS) {
+        return settings.autoMapsSafeZoneRatio
+    } else if (effectiveType == AutoPanelType.SMALL_PORTRAIT) {
         return settings.autoSafeZoneRatio
     }
 
@@ -2347,8 +2364,6 @@ fun getEffectiveAutoSafeZoneRatio(
         connectionHints?.containsKey("EXTRA_MEDIA_ART_SIZE_HINT_PX") == true -> connectionHints.getInt("EXTRA_MEDIA_ART_SIZE_HINT_PX")
         else -> MusicPlaybackService.activeAutoDisplaySizeHintPx
     }
-
-    val activeSuggestions = hasMapsSuggestions || MusicPlaybackService.activeAutoHasMapsSuggestions
 
     val (dynamicRatio, dynamicAlignment) = ArtCropFillHelper.calculateDynamicAutoRatio(
         width = width,

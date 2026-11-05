@@ -64,6 +64,7 @@ object ProfileAuditor {
         "artAlignmentLandscape", "DISPLAY_artAlignmentLandscape",
         "artAlignmentPortrait", "DISPLAY_artAlignmentPortrait",
         "autoSafeZoneRatio", "AUTO_autoSafeZoneRatio",
+        "autoMapsSafeZoneRatio", "AUTO_autoMapsSafeZoneRatio",
         "autoAdaptiveScaling", "AUTO_autoAdaptiveScaling",
         "autoArtPaddingMode", "AUTO_autoArtPaddingMode",
         "autoEnableDrivingMode", "AUTO_autoEnableDrivingMode",

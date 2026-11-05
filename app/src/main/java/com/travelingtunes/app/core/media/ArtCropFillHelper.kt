@@ -361,14 +361,14 @@ object ArtCropFillHelper {
         }
 
         if (sizeHintPx > 360) {
-            return Pair(0.95f, ArtAlignmentPosition.CENTER)
+            return Pair(1.00f, ArtAlignmentPosition.CENTER)
         }
 
         if (width > 0 && height > 0) {
             val aspectRatio = width.toFloat() / height.toFloat()
             // 1. Dedicated Artwork Box (Widescreen display or side-by-side tile: AR >= 1.25 or width >= 500)
             if (aspectRatio >= 1.25f || width >= 500) {
-                return Pair(0.95f, ArtAlignmentPosition.CENTER)
+                return Pair(1.00f, ArtAlignmentPosition.CENTER)
             }
 
             // 2. Overlaid / Travel Suggestions Tile (Controls/title overlay bottom & suggestions card top)
@@ -639,20 +639,10 @@ object ArtCropFillHelper {
     ): Bitmap {
         return when (panelType) {
             AutoPanelType.FULL_LANDSCAPE -> {
-                if (safeZoneRatio >= 0.95f) {
-                    if (original.width == canvasDim && original.height == canvasDim) {
-                        original
-                    } else {
-                        Bitmap.createScaledBitmap(original, canvasDim, canvasDim, true)
-                    }
+                if (original.width == canvasDim && original.height == canvasDim) {
+                    original
                 } else {
-                    processAutoDashboardCanvas(
-                        original = original,
-                        mode = mode,
-                        canvasDim = canvasDim,
-                        safeZoneRatio = safeZoneRatio,
-                        alignment = alignment
-                    )
+                    Bitmap.createScaledBitmap(original, canvasDim, canvasDim, true)
                 }
             }
             AutoPanelType.SMALL_PORTRAIT -> {
@@ -660,7 +650,7 @@ object ArtCropFillHelper {
                     original = original,
                     mode = mode,
                     canvasDim = canvasDim,
-                    safeZoneRatio = safeZoneRatio.coerceIn(0.55f, 1.00f),
+                    safeZoneRatio = safeZoneRatio.coerceIn(0.15f, 1.00f),
                     alignment = alignment
                 )
             }
@@ -669,7 +659,7 @@ object ArtCropFillHelper {
                     original = original,
                     mode = mode,
                     canvasDim = canvasDim,
-                    safeZoneRatio = safeZoneRatio.coerceIn(0.55f, 0.65f),
+                    safeZoneRatio = safeZoneRatio.coerceIn(0.15f, 1.00f),
                     alignment = ArtAlignmentPosition.BOTTOM_CENTER
                 )
             }
