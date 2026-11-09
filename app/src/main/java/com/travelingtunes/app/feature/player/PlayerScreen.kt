@@ -89,6 +89,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -97,6 +98,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.geometry.Rect
@@ -549,7 +553,7 @@ fun PlayerScreen(
     }
 
     // Sync pagerState -> PlaybackManager only when user swipes pager to a settled page
-    LaunchedEffect(pagerState, isAnyOverlayOpen) {
+    LaunchedEffect(pagerState, isAnyOverlayOpen, songIndex, pageCount) {
         androidx.compose.runtime.snapshotFlow {
             Triple(pagerState.settledPage, pagerState.isScrollInProgress, isAnyOverlayOpen)
         }.collect { (settledPage, isScrolling, overlayOpen) ->
@@ -559,6 +563,10 @@ fun PlayerScreen(
                 if (selectedSong.id != currentSong?.id) {
                     playbackManager.playSongAtIndex(settledPage, keepPlayState = true)
                 }
+            }
+            if (!isScrolling && !isUserSwiping && !isProgrammaticScroll && pagerState.currentPageOffsetFraction != 0.0f) {
+                val targetPage = if (songIndex in 0 until pageCount) songIndex else pagerState.currentPage
+                pagerState.requestScrollToPage(targetPage)
             }
         }
     }
@@ -656,6 +664,30 @@ fun PlayerScreen(
     var activePageTrigger by remember { mutableStateOf<GestureTrigger?>(null) }
     var activePageOtherKey by remember { mutableStateOf<String?>(null) }
     var dragStartTimeMs by remember { mutableStateOf(0L) }
+
+    // Resets incomplete swipe/drag gestures and re-centers pager card on ON_RESUME when returning from background
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, songIndex, pageCount) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isUserSwiping = false
+                isProgrammaticScroll = false
+                pageDragOffsetX = 0f
+                pageDragOffsetY = 0f
+                activePageAction = null
+                activePageTrigger = null
+                activePageOtherKey = null
+                activeContinuousAction = null
+                if (songIndex in 0 until pageCount) {
+                    pagerState.requestScrollToPage(songIndex)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val isForegroundBusy = pagerState.isScrollInProgress ||
             activePageAction != null ||
