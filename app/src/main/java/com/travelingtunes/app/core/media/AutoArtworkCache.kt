@@ -92,6 +92,11 @@ object AutoArtworkCache {
         safeZoneRatio: Float = 0.60f,
         alignment: ArtAlignmentPosition = MusicPlaybackService.activeAutoAlignment
     ): Uri? {
+        val effectiveAlignment = if (panelType == AutoPanelType.SMALL_PORTRAIT_MAPS) {
+            ArtAlignmentPosition.BOTTOM_CENTER
+        } else {
+            alignment
+        }
         val ratio = safeZoneRatio
         val ratioPercent = (ratio * 100).toInt()
         val mode = when (paddingModeStr.uppercase()) {
@@ -102,7 +107,7 @@ object AutoArtworkCache {
         }
 
         val discSanitized = "${song.artist}_${song.album}_d${song.discNumber}".lowercase().replace("[^a-z0-9]".toRegex(), "_")
-        val cacheKey = "disc_${CACHE_VERSION}_${discSanitized}_${ratioPercent}_${mode.name}_${panelType.name}_${alignment.name}"
+        val cacheKey = "disc_${CACHE_VERSION}_${discSanitized}_${ratioPercent}_${mode.name}_${panelType.name}_${effectiveAlignment.name}"
         val cacheDir = File(context.cacheDir, "auto_art").apply { mkdirs() }
         purgeOutdatedCacheFiles(cacheDir)
         enforceCacheQuota(context)
@@ -123,7 +128,7 @@ object AutoArtworkCache {
             mode = mode,
             canvasDim = 800,
             safeZoneRatio = safeZoneRatio,
-            alignment = alignment
+            alignment = effectiveAlignment
         )
 
         val bos = ByteArrayOutputStream()

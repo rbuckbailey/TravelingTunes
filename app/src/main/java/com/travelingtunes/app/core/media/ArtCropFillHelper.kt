@@ -360,6 +360,10 @@ object ArtCropFillHelper {
             }
         }
 
+        if (hasMapsSuggestions) {
+            return Pair(userMapsSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.BOTTOM_CENTER)
+        }
+
         if (sizeHintPx > 360) {
             return Pair(1.00f, ArtAlignmentPosition.CENTER)
         }
@@ -371,11 +375,6 @@ object ArtCropFillHelper {
                 return Pair(1.00f, ArtAlignmentPosition.CENTER)
             }
 
-            // 2. Overlaid / Travel Suggestions Tile (Controls/title overlay bottom & suggestions card top)
-            if (hasMapsSuggestions) {
-                return Pair(userMapsSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.BOTTOM_CENTER)
-            }
-
             return when {
                 aspectRatio < 0.90f -> Pair(0.70f, ArtAlignmentPosition.TOP_CENTER) // Narrow vertical tile
                 height in 1..340 -> Pair(0.75f, ArtAlignmentPosition.TOP_CENTER)   // Short tile (controls overlay bottom 25%)
@@ -384,11 +383,7 @@ object ArtCropFillHelper {
             }
         }
 
-        return if (hasMapsSuggestions) {
-            Pair(userMapsSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.BOTTOM_CENTER)
-        } else {
-            Pair(userSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.CENTER)
-        }
+        return Pair(userSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.CENTER)
     }
 
     fun determineAutoPanelType(
@@ -400,6 +395,10 @@ object ArtCropFillHelper {
         safeZoneRatio: Float = 0.60f,
         smallPanelHeightThresholdPx: Int = 400
     ): AutoPanelType {
+        if (hasMapsSuggestions) {
+            return AutoPanelType.SMALL_PORTRAIT_MAPS
+        }
+
         val sizeHintPx = when {
             extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_PIXELS")
             extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX") == true -> extras.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")
@@ -413,14 +412,13 @@ object ArtCropFillHelper {
         if (sizeHintPx > 320) {
             return AutoPanelType.FULL_LANDSCAPE
         } else if (sizeHintPx in 1..320) {
-            return if (hasMapsSuggestions) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
+            return AutoPanelType.SMALL_PORTRAIT
         }
 
         if (surfaceContainer != null && surfaceContainer.width > 0 && surfaceContainer.height > 0) {
             val isLandscapeSurface = surfaceContainer.width >= surfaceContainer.height
             if (isLandscapeSurface) return AutoPanelType.FULL_LANDSCAPE
-
-            val isMapsCutoff = hasMapsSuggestions || surfaceContainer.height < smallPanelHeightThresholdPx
+            val isMapsCutoff = surfaceContainer.height < smallPanelHeightThresholdPx
             return if (isMapsCutoff) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
         }
 
@@ -428,7 +426,7 @@ object ArtCropFillHelper {
             if (configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
                 return AutoPanelType.FULL_LANDSCAPE
             } else if (configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
-                return if (hasMapsSuggestions) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
+                return AutoPanelType.SMALL_PORTRAIT
             }
         }
 
@@ -436,7 +434,7 @@ object ArtCropFillHelper {
             return AutoPanelType.FULL_LANDSCAPE
         }
 
-        return if (hasMapsSuggestions) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
+        return AutoPanelType.SMALL_PORTRAIT
     }
 
     fun determineAutoPanelType(

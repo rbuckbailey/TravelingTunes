@@ -132,6 +132,32 @@ class ArtCropFillTest {
 
         val typeLarge = ArtCropFillHelper.determineAutoPanelType(extras = bundleLarge)
         assertEquals(AutoPanelType.FULL_LANDSCAPE, typeLarge)
+
+        val typeLargeWithMaps = ArtCropFillHelper.determineAutoPanelType(extras = bundleLarge, hasMapsSuggestions = true)
+        assertEquals(AutoPanelType.SMALL_PORTRAIT_MAPS, typeLargeWithMaps)
+    }
+
+    @Test
+    fun testCalculateDynamicAutoRatioPrioritizesMapSuggestionsOverSizeHint() {
+        val (ratioWithMaps, alignmentWithMaps) = ArtCropFillHelper.calculateDynamicAutoRatio(
+            sizeHintPx = 500,
+            hasMapsSuggestions = true,
+            userSettingRatio = 0.80f,
+            userMapsSettingRatio = 0.55f,
+            autoAdaptiveScaling = true
+        )
+        assertEquals(0.55f, ratioWithMaps, 0.001f)
+        assertEquals(ArtAlignmentPosition.BOTTOM_CENTER, alignmentWithMaps)
+
+        val (ratioNoMaps, alignmentNoMaps) = ArtCropFillHelper.calculateDynamicAutoRatio(
+            sizeHintPx = 500,
+            hasMapsSuggestions = false,
+            userSettingRatio = 0.80f,
+            userMapsSettingRatio = 0.55f,
+            autoAdaptiveScaling = true
+        )
+        assertEquals(1.00f, ratioNoMaps, 0.001f)
+        assertEquals(ArtAlignmentPosition.CENTER, alignmentNoMaps)
     }
 
     @Test
@@ -148,6 +174,9 @@ class ArtCropFillTest {
 
         val ratioLarge = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(settings, extras = bundleLarge)
         assertEquals(1.00f, ratioLarge, 0.001f)
+
+        val ratioLargeWithMaps = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(settings, extras = bundleLarge, hasMapsSuggestions = true)
+        assertEquals(0.60f, ratioLargeWithMaps, 0.001f)
 
         val bundleSmall = org.mockito.Mockito.mock(android.os.Bundle::class.java)
         org.mockito.Mockito.`when`(bundleSmall.containsKey("android.media.extras.MEDIA_ART_SIZE_HINT_PX")).thenReturn(true)

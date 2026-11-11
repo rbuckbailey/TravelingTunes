@@ -242,6 +242,8 @@ class MusicPlaybackService : MediaLibraryService() {
                 val width = dimensions?.first ?: 0
                 val height = dimensions?.second ?: 0
 
+                activeAutoHasMapsSuggestions = hasMapsSuggestions
+
                 val (dynamicRatio, dynamicAlignment) = ArtCropFillHelper.calculateDynamicAutoRatio(
                     width = width,
                     height = height,
@@ -253,8 +255,8 @@ class MusicPlaybackService : MediaLibraryService() {
                 )
 
                 val resolvedType = when {
-                    sizeHintPx > 360 || (width > 0 && height > 0 && width.toFloat() / height >= 1.25f) -> AutoPanelType.FULL_LANDSCAPE
                     hasMapsSuggestions -> AutoPanelType.SMALL_PORTRAIT_MAPS
+                    sizeHintPx > 360 || (width > 0 && height > 0 && width.toFloat() / height >= 1.25f) -> AutoPanelType.FULL_LANDSCAPE
                     else -> AutoPanelType.SMALL_PORTRAIT
                 }
 
@@ -273,8 +275,6 @@ class MusicPlaybackService : MediaLibraryService() {
                 val suggestionsChanged = previousMapsSuggestions != hasMapsSuggestions
 
                 if (typeChanged || ratioChanged || alignmentChanged || suggestionsChanged) {
-                    context?.let { AutoArtworkCache.clearCache(it) }
-                    artworkBytesCache.evictAll()
                     android.util.Log.i(
                         "AutoDisplayDiag",
                         "Panel state changed ($previousType @ $previousRatio [$previousAlignment], maps=$previousMapsSuggestions -> $resolvedType @ $dynamicRatio [$dynamicAlignment], maps=$hasMapsSuggestions). Refreshing artwork..."
@@ -730,11 +730,12 @@ class MusicPlaybackService : MediaLibraryService() {
                     val currentSong = playbackManager.currentSong.value
                     if (p != null && currentSong != null && p.mediaItemCount > 0) {
                         val currentIndex = p.currentMediaItemIndex
+                        val effectiveRatio = getEffectiveAutoSafeZoneRatio(settings)
                         val updatedItem = songToMediaItem(
                             song = currentSong,
                             context = applicationContext,
                             includeArtworkData = true,
-                            safeZoneRatio = settings.autoSafeZoneRatio,
+                            safeZoneRatio = effectiveRatio,
                             paddingModeStr = settings.autoArtPaddingMode
                         )
                         try {
@@ -1733,10 +1734,11 @@ class MusicPlaybackService : MediaLibraryService() {
                             val albumSongs = getAllSongsHelper().filter { it.album.equals(album.name, ignoreCase = true) }
                             val firstSong = albumSongs.firstOrNull()
                             val autoArtUri = if (showArt && firstSong != null && applicationContext != null) {
+                                val effectiveRatio = getEffectiveAutoSafeZoneRatio(autoDisplaySettings, params?.extras, browser.connectionHints)
                                 AutoArtworkCache.getAutoArtwork(
                                     applicationContext,
                                     firstSong,
-                                    autoDisplaySettings.autoSafeZoneRatio,
+                                    effectiveRatio,
                                     autoDisplaySettings.autoArtPaddingMode
                                 ) ?: album.artworkUri
                             } else album.artworkUri
@@ -2337,17 +2339,15 @@ fun getEffectiveAutoSafeZoneRatio(
         return 1.00f
     }
 
-    if (!settings.autoAdaptiveScaling) {
-        return if (activeSuggestions || effectiveType == AutoPanelType.SMALL_PORTRAIT_MAPS) {
-            settings.autoMapsSafeZoneRatio
-        } else {
-            settings.autoSafeZoneRatio
-        }
+    if (activeSuggestions || effectiveType == AutoPanelType.SMALL_PORTRAIT_MAPS) {
+        return settings.autoMapsSafeZoneRatio
     }
 
-    if (effectiveType == AutoPanelType.SMALL_PORTRAIT_MAPS) {
-        return settings.autoMapsSafeZoneRatio
-    } else if (effectiveType == AutoPanelType.SMALL_PORTRAIT) {
+    if (!settings.autoAdaptiveScaling) {
+        return settings.autoSafeZoneRatio
+    }
+
+    if (effectiveType == AutoPanelType.SMALL_PORTRAIT) {
         return settings.autoSafeZoneRatio
     }
 
