@@ -822,22 +822,15 @@ fun SongPickerBottomSheet(
                                                 val selectedSong = songsList[index]
                                                 val fullList = songsList
                                                 val indexInFull = fullList.indexOfFirst { it.id == selectedSong.id }.coerceAtLeast(index)
-                                                val targetRepeatMode = when {
-                                                    selectedAlbum != null -> com.travelingtunes.app.core.model.RepeatMode.ALBUM
-                                                    selectedArtist != null -> com.travelingtunes.app.core.model.RepeatMode.ARTIST
-                                                    selectedGenre != null -> com.travelingtunes.app.core.model.RepeatMode.GENRE
-                                                    selectedFolder != null -> com.travelingtunes.app.core.model.RepeatMode.FOLDER
-                                                    else -> com.travelingtunes.app.core.model.RepeatMode.OFF
-                                                }
-                                                playbackManager.setPlaylistAndPlay(fullList, indexInFull, repeatMode = targetRepeatMode)
+                                                playbackManager.setPlaylistAndPlay(fullList, indexInFull, shuffle = false, repeatMode = com.travelingtunes.app.core.model.RepeatMode.OFF)
                                                 onDismiss()
                                             }
                                         },
                                         onPlayNext = {
                                             playbackManager.playNext(song)
                                         },
-                                        onAddToQueue = {
-                                            playbackManager.addSongToQueue(song)
+                                        onPlayAfterAlbum = {
+                                            playbackManager.playAfterAlbum(song)
                                         },
                                         onEditTags = {
                                             editTagsChoiceSong = song
@@ -850,14 +843,7 @@ fun SongPickerBottomSheet(
                                                 val selectedSong = songsList[index]
                                                 val fullList = songsList
                                                 val indexInFull = fullList.indexOfFirst { it.id == selectedSong.id }.coerceAtLeast(index)
-                                                val targetRepeatMode = when {
-                                                    selectedAlbum != null -> com.travelingtunes.app.core.model.RepeatMode.ALBUM
-                                                    selectedArtist != null -> com.travelingtunes.app.core.model.RepeatMode.ARTIST
-                                                    selectedGenre != null -> com.travelingtunes.app.core.model.RepeatMode.GENRE
-                                                    selectedFolder != null -> com.travelingtunes.app.core.model.RepeatMode.FOLDER
-                                                    else -> com.travelingtunes.app.core.model.RepeatMode.OFF
-                                                }
-                                                playbackManager.setPlaylistAndPlay(fullList, indexInFull, repeatMode = targetRepeatMode)
+                                                playbackManager.setPlaylistAndPlay(fullList, indexInFull, shuffle = false, repeatMode = com.travelingtunes.app.core.model.RepeatMode.OFF)
                                                 onDismiss()
                                             }
                                         }
@@ -895,7 +881,7 @@ fun SongPickerBottomSheet(
                                                 }
                                                 val playSongs = albumSongs.ifEmpty { musicDatabase.getSongsByAlbum(album.name) }
                                                 if (playSongs.isNotEmpty()) {
-                                                    playbackManager.setPlaylistAndPlay(playSongs, 0, repeatMode = com.travelingtunes.app.core.model.RepeatMode.ALBUM)
+                                                    playbackManager.setPlaylistAndPlay(playSongs, 0, shuffle = false, repeatMode = com.travelingtunes.app.core.model.RepeatMode.OFF)
                                                 }
                                                 onDismiss()
                                             }
@@ -911,7 +897,7 @@ fun SongPickerBottomSheet(
                                                 playbackManager.playNext(playNextSongs)
                                             }
                                         },
-                                        onAddToQueue = {
+                                        onPlayAfterAlbum = {
                                             coroutineScope.launch {
                                                 val albumSongs = if (album.artist.isNotBlank()) {
                                                     musicDatabase.getSongsByAlbumAndArtist(album.name, album.artist)
@@ -919,7 +905,7 @@ fun SongPickerBottomSheet(
                                                     musicDatabase.getSongsByAlbum(album.name)
                                                 }
                                                 val addSongs = albumSongs.ifEmpty { musicDatabase.getSongsByAlbum(album.name) }
-                                                playbackManager.addSongsToQueue(addSongs)
+                                                playbackManager.playAfterAlbum(addSongs)
                                             }
                                         },
                                         onEditTags = {
@@ -969,7 +955,7 @@ fun SongPickerBottomSheet(
                                             coroutineScope.launch {
                                                 val artistSongs = musicDatabase.getSongsByArtist(artist)
                                                 if (artistSongs.isNotEmpty()) {
-                                                    playbackManager.setPlaylistAndPlay(artistSongs, 0, repeatMode = com.travelingtunes.app.core.model.RepeatMode.ARTIST)
+                                                    playbackManager.setPlaylistAndPlay(artistSongs, 0, shuffle = false, repeatMode = com.travelingtunes.app.core.model.RepeatMode.OFF)
                                                 }
                                                 onDismiss()
                                             }
@@ -980,10 +966,10 @@ fun SongPickerBottomSheet(
                                                 playbackManager.playNext(allSongs)
                                             }
                                         },
-                                        onAddToQueue = {
+                                        onPlayAfterAlbum = {
                                             coroutineScope.launch {
                                                 val allSongs = musicDatabase.getSongsByArtist(artist)
-                                                playbackManager.addSongsToQueue(allSongs)
+                                                playbackManager.playAfterAlbum(allSongs)
                                             }
                                         },
                                         onClick = {
@@ -1017,7 +1003,7 @@ fun SongPickerBottomSheet(
                                             coroutineScope.launch {
                                                 val genreSongs = musicDatabase.getSongsByGenre(genre)
                                                 if (genreSongs.isNotEmpty()) {
-                                                    playbackManager.setPlaylistAndPlay(genreSongs, 0, repeatMode = com.travelingtunes.app.core.model.RepeatMode.GENRE)
+                                                    playbackManager.setPlaylistAndPlay(genreSongs, 0, shuffle = false, repeatMode = com.travelingtunes.app.core.model.RepeatMode.OFF)
                                                 }
                                                 onDismiss()
                                             }
@@ -1028,10 +1014,10 @@ fun SongPickerBottomSheet(
                                                 playbackManager.playNext(genreSongs)
                                             }
                                         },
-                                        onAddToQueue = {
+                                        onPlayAfterAlbum = {
                                             coroutineScope.launch {
                                                 val genreSongs = musicDatabase.getSongsByGenre(genre)
-                                                playbackManager.addSongsToQueue(genreSongs)
+                                                playbackManager.playAfterAlbum(genreSongs)
                                             }
                                         },
                                         onClick = {
@@ -1065,7 +1051,7 @@ fun SongPickerBottomSheet(
                                             coroutineScope.launch {
                                                 val folderSongs = musicDatabase.getSongsByFolder(folder)
                                                 if (folderSongs.isNotEmpty()) {
-                                                    playbackManager.setPlaylistAndPlay(folderSongs, 0, repeatMode = com.travelingtunes.app.core.model.RepeatMode.FOLDER)
+                                                    playbackManager.setPlaylistAndPlay(folderSongs, 0, shuffle = false, repeatMode = com.travelingtunes.app.core.model.RepeatMode.OFF)
                                                 }
                                                 onDismiss()
                                             }
@@ -1076,10 +1062,10 @@ fun SongPickerBottomSheet(
                                                 playbackManager.playNext(folderSongs)
                                             }
                                         },
-                                        onAddToQueue = {
+                                        onPlayAfterAlbum = {
                                             coroutineScope.launch {
                                                 val folderSongs = musicDatabase.getSongsByFolder(folder)
-                                                playbackManager.addSongsToQueue(folderSongs)
+                                                playbackManager.playAfterAlbum(folderSongs)
                                             }
                                         },
                                         onClick = {
@@ -1370,7 +1356,7 @@ private fun GenreItemRow(
     genre: String,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
+    onPlayAfterAlbum: () -> Unit,
     onClick: () -> Unit
 ) {
     ListItem(
@@ -1416,10 +1402,10 @@ private fun GenreItemRow(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                IconButton(onClick = onAddToQueue) {
+                IconButton(onClick = onPlayAfterAlbum) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_add_to_queue),
-                        contentDescription = "Add Genre to Queue",
+                        painter = painterResource(id = R.drawable.ic_play_after_album),
+                        contentDescription = "Play Genre After This Album",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -1434,7 +1420,7 @@ private fun ArtistItemRow(
     artist: String,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
+    onPlayAfterAlbum: () -> Unit,
     onClick: () -> Unit
 ) {
     ListItem(
@@ -1480,10 +1466,10 @@ private fun ArtistItemRow(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                IconButton(onClick = onAddToQueue) {
+                IconButton(onClick = onPlayAfterAlbum) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_add_to_queue),
-                        contentDescription = "Add Artist to Queue",
+                        painter = painterResource(id = R.drawable.ic_play_after_album),
+                        contentDescription = "Play Artist After This Album",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -1499,7 +1485,7 @@ private fun AlbumItemRow(
     artVersion: Int = 0,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
+    onPlayAfterAlbum: () -> Unit,
     onEditTags: (() -> Unit)? = null,
     onShareTunes: (() -> Unit)? = null,
     onClick: () -> Unit
@@ -1550,10 +1536,10 @@ private fun AlbumItemRow(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                IconButton(onClick = onAddToQueue) {
+                IconButton(onClick = onPlayAfterAlbum) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_add_to_queue),
-                        contentDescription = "Add Album to Queue",
+                        painter = painterResource(id = R.drawable.ic_play_after_album),
+                        contentDescription = "Play Album After This Album",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -1615,7 +1601,7 @@ private fun SongItemRow(
     artVersion: Int = 0,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
+    onPlayAfterAlbum: () -> Unit,
     onEditTags: (() -> Unit)? = null,
     onShareTunes: (() -> Unit)? = null,
     onClick: () -> Unit
@@ -1672,10 +1658,10 @@ private fun SongItemRow(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                IconButton(onClick = onAddToQueue) {
+                IconButton(onClick = onPlayAfterAlbum) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_add_to_queue),
-                        contentDescription = "Add Song to Queue",
+                        painter = painterResource(id = R.drawable.ic_play_after_album),
+                        contentDescription = "Play Song After This Album",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -1736,7 +1722,7 @@ private fun FolderItemRow(
     folder: String,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
+    onPlayAfterAlbum: () -> Unit,
     onClick: () -> Unit
 ) {
     ListItem(
@@ -1782,10 +1768,10 @@ private fun FolderItemRow(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                IconButton(onClick = onAddToQueue) {
+                IconButton(onClick = onPlayAfterAlbum) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_add_to_queue),
-                        contentDescription = "Add Folder to Queue",
+                        painter = painterResource(id = R.drawable.ic_play_after_album),
+                        contentDescription = "Play Folder After This Album",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }

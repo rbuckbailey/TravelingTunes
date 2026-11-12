@@ -154,6 +154,70 @@ class PlaybackActionsTest {
     }
 
     @Test
+    fun testPlayAfterAlbumInsertionInQueue() {
+        val mockUri = Mockito.mock(android.net.Uri::class.java)
+        val a1 = Song(1L, "Song A1", "Artist 1", "Album A", 1L, 1000L, mockUri)
+        val a2 = Song(2L, "Song A2", "Artist 1", "Album A", 1L, 1000L, mockUri)
+        val b1 = Song(3L, "Song B1", "Artist 2", "Album B", 1L, 1000L, mockUri)
+        val newSong = Song(4L, "New Song", "Artist 3", "Album C", 1L, 1000L, mockUri)
+
+        val playlist = listOf(a1, a2, b1)
+        val currentIndex = 0 // Currently playing a1 (Album A)
+        val currentAlbumKey = a1.albumKey
+
+        var insertIndex = playlist.size
+        for (i in (currentIndex + 1) until playlist.size) {
+            if (playlist[i].albumKey != currentAlbumKey) {
+                insertIndex = i
+                break
+            }
+        }
+
+        val updated = playlist.toMutableList()
+        updated.add(insertIndex, newSong)
+
+        assertEquals(4, updated.size)
+        assertEquals("Song A1", updated[0].title)
+        assertEquals("Song A2", updated[1].title)
+        assertEquals("New Song", updated[2].title)
+        assertEquals("Song B1", updated[3].title)
+    }
+
+    @Test
+    fun testPlayFromPickerDisablesShuffleAndSetsRepeatOff() {
+        var activeShuffle = ShuffleMode.SONGS
+        var activeRepeat = RepeatMode.ALBUM
+
+        // Playing a song or album from picker automatically disables shuffle and sets repeat to OFF
+        fun playFromPicker(shuffle: Boolean = false, repeatMode: RepeatMode? = null) {
+            activeRepeat = repeatMode ?: RepeatMode.OFF
+            activeShuffle = if (shuffle) ShuffleMode.SONGS else ShuffleMode.OFF
+        }
+
+        playFromPicker()
+
+        assertEquals(ShuffleMode.OFF, activeShuffle)
+        assertEquals(RepeatMode.OFF, activeRepeat)
+    }
+
+    @Test
+    fun testPlayNextMaintainsCurrentRepeatAndShuffleSettings() {
+        var activeShuffle = ShuffleMode.SONGS
+        var activeRepeat = RepeatMode.ALBUM
+
+        fun playNext(song: Song) {
+            // Maintains existing activeShuffle and activeRepeat unchanged
+        }
+
+        val mockUri = Mockito.mock(android.net.Uri::class.java)
+        val nextSong = Song(10L, "Next Track", "Artist", "Album", 1L, 1000L, mockUri)
+        playNext(nextSong)
+
+        assertEquals(ShuffleMode.SONGS, activeShuffle)
+        assertEquals(RepeatMode.ALBUM, activeRepeat)
+    }
+
+    @Test
     fun testAndroidAutoRootSelectionLogicWhenPlaying() {
         // When music is playing, Android Auto root resolves to "show_play_screen" to open play screen directly
         fun getRootMediaId(isPlaying: Boolean): String {

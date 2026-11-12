@@ -646,14 +646,17 @@ class PlaybackManager(
         scope.launch(Dispatchers.IO) {
             ensureMasterPlaylistLoaded()
 
-            if (repeatMode != null) {
-                _repeatMode.value = repeatMode
+            _repeatMode.value = repeatMode ?: RepeatMode.OFF
+
+            if (shuffle) {
+                if (_shuffleMode.value == ShuffleMode.OFF) {
+                    _shuffleMode.value = ShuffleMode.SONGS
+                }
+            } else {
+                _shuffleMode.value = ShuffleMode.OFF
             }
 
-            val isShuffle = shuffle || _shuffleMode.value != ShuffleMode.OFF
-            if (isShuffle && _shuffleMode.value == ShuffleMode.OFF) {
-                _shuffleMode.value = ShuffleMode.SONGS
-            }
+            val isShuffle = _shuffleMode.value != ShuffleMode.OFF
 
             val sortedSongs = sortLibrarySongs(songs)
             val effectiveStartIndex = if (isShuffle && startIndex == 0 && sortedSongs.size > 1) {
@@ -1839,6 +1842,36 @@ class PlaybackManager(
         val currentPlaylistSize = _currentPlaylist.value.size
         val insertIndex = (if (currentIndex in 0 until currentPlaylistSize) currentIndex + 1 else currentPlaylistSize).coerceIn(0, currentPlaylistSize)
         val updated = _currentPlaylist.value.toMutableList()
+        updated.addAll(insertIndex, songs)
+        _currentPlaylist.value = updated
+        player.addMediaItems(insertIndex, songs.map { songToMediaItem(it, context, includeArtworkData = false) })
+        persistCurrentPlaybackState()
+    }
+
+    fun playAfterAlbum(song: Song) {
+        playAfterAlbum(listOf(song))
+    }
+
+    fun playAfterAlbum(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        val playlist = _currentPlaylist.value
+        if (playlist.isEmpty()) {
+            addSongsToQueue(songs)
+            return
+        }
+        val currentIndex = try { player.currentMediaItemIndex } catch (_: Exception) { 0 }
+        val validIndex = if (currentIndex in playlist.indices) currentIndex else 0
+        val currentAlbumKey = getAlbumKey(playlist[validIndex])
+
+        var insertIndex = playlist.size
+        for (i in (validIndex + 1) until playlist.size) {
+            if (getAlbumKey(playlist[i]) != currentAlbumKey) {
+                insertIndex = i
+                break
+            }
+        }
+
+        val updated = playlist.toMutableList()
         updated.addAll(insertIndex, songs)
         _currentPlaylist.value = updated
         player.addMediaItems(insertIndex, songs.map { songToMediaItem(it, context, includeArtworkData = false) })
