@@ -619,10 +619,9 @@ fun PlayerScreen(
     val isMondrian = themeSettings.currentThemeName.equals("Mondrian", ignoreCase = true)
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val isCrampedSplitScreen = rememberIsCrampedSplitScreen()
-    val isDockedScreen = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
+    val isDockedScreen = displaySettings.isEffectiveDocked(isCrampedSplitScreen) &&
             displaySettings.showAlbumArt &&
-            !isMondrian &&
-            !(displaySettings.adaptiveDockedArt && isCrampedSplitScreen)
+            !isMondrian
     val isSeparateTouchZones = isDockedScreen && displaySettings.separateTouchZones
 
     val artFractionX = if (isLandscape) {
@@ -1121,29 +1120,7 @@ fun PlayerScreen(
     var frozenAdjacentSong by remember { mutableStateOf<Song?>(null) }
     val contextForArt = LocalContext.current
 
-    val innerEdgeForCache = remember(displaySettings.artDisplayLayout, displaySettings.artAlignmentLandscape, displaySettings.artAlignmentPortrait, contextForArt) {
-        if (displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED) {
-            val configuration = contextForArt.resources.configuration
-            val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            if (isLandscape) {
-                when (displaySettings.artAlignmentLandscape) {
-                    com.travelingtunes.app.core.model.ArtAlignmentLandscape.RIGHT -> com.travelingtunes.app.core.theme.InnerEdge.LEFT
-                    com.travelingtunes.app.core.model.ArtAlignmentLandscape.TOP -> com.travelingtunes.app.core.theme.InnerEdge.BOTTOM
-                    com.travelingtunes.app.core.model.ArtAlignmentLandscape.BOTTOM -> com.travelingtunes.app.core.theme.InnerEdge.TOP
-                    else -> com.travelingtunes.app.core.theme.InnerEdge.RIGHT
-                }
-            } else {
-                when (displaySettings.artAlignmentPortrait) {
-                    com.travelingtunes.app.core.model.ArtAlignmentPortrait.BOTTOM -> com.travelingtunes.app.core.theme.InnerEdge.TOP
-                    com.travelingtunes.app.core.model.ArtAlignmentPortrait.LEFT -> com.travelingtunes.app.core.theme.InnerEdge.RIGHT
-                    com.travelingtunes.app.core.model.ArtAlignmentPortrait.RIGHT -> com.travelingtunes.app.core.theme.InnerEdge.LEFT
-                    else -> com.travelingtunes.app.core.theme.InnerEdge.BOTTOM
-                }
-            }
-        } else null
-    }
-
-    LaunchedEffect(currentSong?.id, currentPlaylist, pagerState.currentPage, displaySettings.matchArtColorPriority, displaySettings.albumArtColors, innerEdgeForCache) {
+    LaunchedEffect(currentSong?.id, currentPlaylist, pagerState.currentPage, displaySettings.matchArtColorPriority, displaySettings.albumArtColors) {
         if (displaySettings.albumArtColors && currentSong != null) {
             delay(3000L) // Defer adjacent theme pre-caching until after UI startup
             val candidateSongs = listOfNotNull(
@@ -1153,7 +1130,6 @@ fun PlayerScreen(
             com.travelingtunes.app.core.theme.AlbumArtColorCache.instance.preCacheSongs(
                 context = contextForArt,
                 songs = candidateSongs,
-                innerEdge = innerEdgeForCache,
                 priority = displaySettings.matchArtColorPriority
             )
         }
@@ -1183,7 +1159,6 @@ fun PlayerScreen(
                 com.travelingtunes.app.core.theme.AlbumArtColorCache.instance.getOrExtract(
                     context = contextForArt,
                     song = resolved,
-                    innerEdge = innerEdgeForCache,
                     priority = displaySettings.matchArtColorPriority
                 )
             }
@@ -1417,10 +1392,9 @@ fun PlayerScreen(
         val configuration = LocalConfiguration.current
         val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val isCrampedSplitScreenGesture = rememberIsCrampedSplitScreen()
-        val isDockedScreen = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
+        val isDockedScreen = displaySettings.isEffectiveDocked(isCrampedSplitScreenGesture) &&
                 displaySettings.showAlbumArt &&
-                !isMondrian &&
-                !(displaySettings.adaptiveDockedArt && isCrampedSplitScreenGesture)
+                !isMondrian
 
         val screenWidth = configuration.screenWidthDp.toFloat()
         val screenHeight = configuration.screenHeightDp.toFloat()
@@ -2103,39 +2077,18 @@ fun rememberIsCrampedSplitScreen(): Boolean {
 fun rememberPageTheme(
     song: Song?,
     themeSettings: ThemeSettings,
-    displaySettings: DisplaySettings
+    displaySettings: DisplaySettings,
+    isCramped: Boolean = false
 ): ColorTheme {
     val context = LocalContext.current
-
-    val innerEdge = remember(displaySettings.artDisplayLayout, displaySettings.artAlignmentLandscape, displaySettings.artAlignmentPortrait, context) {
-        if (displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED) {
-            val configuration = context.resources.configuration
-            val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            if (isLandscape) {
-                when (displaySettings.artAlignmentLandscape) {
-                    com.travelingtunes.app.core.model.ArtAlignmentLandscape.RIGHT -> com.travelingtunes.app.core.theme.InnerEdge.LEFT
-                    com.travelingtunes.app.core.model.ArtAlignmentLandscape.TOP -> com.travelingtunes.app.core.theme.InnerEdge.BOTTOM
-                    com.travelingtunes.app.core.model.ArtAlignmentLandscape.BOTTOM -> com.travelingtunes.app.core.theme.InnerEdge.TOP
-                    else -> com.travelingtunes.app.core.theme.InnerEdge.RIGHT
-                }
-            } else {
-                when (displaySettings.artAlignmentPortrait) {
-                    com.travelingtunes.app.core.model.ArtAlignmentPortrait.BOTTOM -> com.travelingtunes.app.core.theme.InnerEdge.TOP
-                    com.travelingtunes.app.core.model.ArtAlignmentPortrait.LEFT -> com.travelingtunes.app.core.theme.InnerEdge.RIGHT
-                    com.travelingtunes.app.core.model.ArtAlignmentPortrait.RIGHT -> com.travelingtunes.app.core.theme.InnerEdge.LEFT
-                    else -> com.travelingtunes.app.core.theme.InnerEdge.BOTTOM
-                }
-            }
-        } else null
-    }
 
     val isMatchArt = displaySettings.albumArtColors && (
         themeSettings.currentThemeName.equals("Match Album Art", ignoreCase = true) ||
         themeSettings.currentThemeName.equals("Auto By Art", ignoreCase = true)
     )
 
-    val cacheKey = remember(song?.id, song?.artworkUri, innerEdge, displaySettings.matchArtColorPriority) {
-        if (song != null) com.travelingtunes.app.core.theme.AlbumArtColorCache.makeKey(song.id, innerEdge, displaySettings.matchArtColorPriority) else ""
+    val cacheKey = remember(song?.id, song?.artworkUri, displaySettings.matchArtColorPriority) {
+        if (song != null) com.travelingtunes.app.core.theme.AlbumArtColorCache.makeKey(song.id, displaySettings.matchArtColorPriority) else ""
     }
 
     var extractedTheme: ColorTheme? by remember(song?.id, isMatchArt) {
@@ -2156,7 +2109,6 @@ fun rememberPageTheme(
             val theme = com.travelingtunes.app.core.theme.AlbumArtColorCache.instance.getOrExtract(
                 context = context,
                 song = song,
-                innerEdge = innerEdge,
                 priority = displaySettings.matchArtColorPriority
             )
             extractedTheme = theme
@@ -2171,13 +2123,15 @@ fun rememberPageTheme(
         displaySettings.albumArtSaturation,
         displaySettings.showAlbumArt,
         displaySettings.artDisplayLayout,
-        displaySettings.adaptiveDockedArt
+        displaySettings.adaptiveDockedArt,
+        isCramped
     ) {
         com.travelingtunes.app.core.theme.resolveActiveTheme(
             themeSettings = themeSettings,
             dynamicAlbumArtTheme = extractedTheme,
             useAlbumArtColors = displaySettings.albumArtColors,
-            displaySettings = displaySettings
+            displaySettings = displaySettings,
+            isCramped = isCramped
         )
     }
 }
@@ -2224,20 +2178,12 @@ fun PlayerPageContent(
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val isMondrian = themeSettings.currentThemeName.equals("Mondrian", ignoreCase = true)
 
-    val pageTheme = rememberPageTheme(pageSong, themeSettings, displaySettings)
-
     val isCrampedSplitScreenLayout = rememberIsCrampedSplitScreen()
-    val isDocked = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
-            displaySettings.showAlbumArt &&
-            !isMondrian &&
-            !(displaySettings.adaptiveDockedArt && isCrampedSplitScreenLayout)
+    val pageTheme = rememberPageTheme(pageSong, themeSettings, displaySettings, isCrampedSplitScreenLayout)
 
-    LaunchedEffect(isCrampedSplitScreenLayout, displaySettings.adaptiveDockedArt) {
-        if (displaySettings.adaptiveDockedArt) {
-            val targetProfileId = if (isCrampedSplitScreenLayout) Profile.UNDOCKED_ID else Profile.DOCKED_ID
-            effectiveSettingsDataStore.switchProfileForAdaptiveArt(targetProfileId)
-        }
-    }
+    val isDocked = displaySettings.isEffectiveDocked(isCrampedSplitScreenLayout) &&
+            displaySettings.showAlbumArt &&
+            !isMondrian
 
     TravelingTunesTheme(
         themeSettings = themeSettings,
@@ -2912,8 +2858,7 @@ fun PlayerAlbumArtBackground(
 
     val imgBitmap = bitmap
     val isCrampedSplitScreenBg = rememberIsCrampedSplitScreen()
-    val isDocked = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
-            !(displaySettings.adaptiveDockedArt && isCrampedSplitScreenBg)
+    val isDocked = displaySettings.isEffectiveDocked(isCrampedSplitScreenBg)
 
     if (imgBitmap != null) {
         val contentScale = when (displaySettings.albumArtScale) {

@@ -2333,34 +2333,28 @@ class GestureAndSettingsTest {
     }
 
     @Test
-    fun testAdaptiveArtProfileSwitcherLogic() {
-        val allProfiles = listOf(Profile.DEFAULT, Profile.TRAVELING, Profile.DRIVING, Profile.TRANSIT, Profile.DOCKED, Profile.UNDOCKED)
+    fun testAdaptiveArtEffectiveDockedResolution() {
+        // Docked mode with Adaptive enabled:
+        val dockedAdaptive = DisplaySettings(
+            artDisplayLayout = com.travelingtunes.app.core.model.ArtLayoutOption.DOCKED,
+            adaptiveDockedArt = true
+        )
 
-        // Wide display -> switches to Docked profile ("docked")
-        var stack = listOf(Profile.DEFAULT_ID)
-        val isWideEnough1 = true
-        val targetProfile1 = if (isWideEnough1) Profile.DOCKED_ID else Profile.UNDOCKED_ID
+        // Wide display (not cramped) -> renders as Docked
+        assertTrue(dockedAdaptive.isEffectiveDocked(isCramped = false))
 
-        val currentArtBranch1 = stack.find { it == Profile.DOCKED_ID || it == Profile.UNDOCKED_ID }
-        if (currentArtBranch1 != targetProfile1) {
-            stack = com.travelingtunes.app.core.model.ProfileHierarchyHelper.computeUpdatedStack(targetProfile1, stack, allProfiles)
-        }
+        // Cramped display (split-screen / foldable) -> temporarily renders as Undocked
+        assertFalse(dockedAdaptive.isEffectiveDocked(isCramped = true))
 
-        assertEquals(Profile.DOCKED_ID, stack.first())
-        assertTrue(stack.contains(Profile.DOCKED_ID))
+        // Undocked mode intentionally selected with Adaptive toggled on:
+        val undockedAdaptive = DisplaySettings(
+            artDisplayLayout = com.travelingtunes.app.core.model.ArtLayoutOption.OVERLAY,
+            adaptiveDockedArt = true
+        )
 
-        // Narrow display -> switches to Undocked profile ("undocked"), removing "docked"
-        val isWideEnough2 = false
-        val targetProfile2 = if (isWideEnough2) Profile.DOCKED_ID else Profile.UNDOCKED_ID
-
-        val currentArtBranch2 = stack.find { it == Profile.DOCKED_ID || it == Profile.UNDOCKED_ID }
-        if (currentArtBranch2 != targetProfile2) {
-            stack = com.travelingtunes.app.core.model.ProfileHierarchyHelper.computeUpdatedStack(targetProfile2, stack, allProfiles)
-        }
-
-        assertEquals(Profile.UNDOCKED_ID, stack.first())
-        assertTrue(stack.contains(Profile.UNDOCKED_ID))
-        assertFalse(stack.contains(Profile.DOCKED_ID))
+        // Intentionally Undocked mode should NEVER respond adaptively (always false)
+        assertFalse(undockedAdaptive.isEffectiveDocked(isCramped = false))
+        assertFalse(undockedAdaptive.isEffectiveDocked(isCramped = true))
     }
 
     @Test

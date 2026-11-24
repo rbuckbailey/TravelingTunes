@@ -630,12 +630,13 @@ fun blendOver(fgColorInt: Int, bgColorInt: Int, alpha: Float): Int {
 fun calculateRenderedPageBackground(
     baseBgColor: Color,
     artBgColor: Color,
-    displaySettings: DisplaySettings?
+    displaySettings: DisplaySettings?,
+    isCramped: Boolean = false
 ): Color {
     if (displaySettings == null || !displaySettings.showAlbumArt) {
         return baseBgColor
     }
-    val isDocked = displaySettings.artDisplayLayout == com.travelingtunes.app.core.model.ArtLayoutOption.DOCKED && !displaySettings.adaptiveDockedArt
+    val isDocked = displaySettings.isEffectiveDocked(isCramped)
     if (isDocked) {
         return baseBgColor
     }
@@ -656,7 +657,8 @@ fun resolveActiveTheme(
     themeSettings: ThemeSettings,
     dynamicAlbumArtTheme: ColorTheme? = null,
     useAlbumArtColors: Boolean = true,
-    displaySettings: DisplaySettings? = null
+    displaySettings: DisplaySettings? = null,
+    isCramped: Boolean = false
 ): ColorTheme {
     val isMatchedTheme = useAlbumArtColors && dynamicAlbumArtTheme != null && (
         themeSettings.currentThemeName.equals("Match Album Art", ignoreCase = true) ||
@@ -740,7 +742,8 @@ fun resolveActiveTheme(
     val renderedBgColor = calculateRenderedPageBackground(
         baseBgColor = baseBgColor,
         artBgColor = baseTheme.backgroundColor,
-        displaySettings = displaySettings
+        displaySettings = displaySettings,
+        isCramped = isCramped
     )
 
     val highContrastText = adjustContrastForBackground(

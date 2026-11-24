@@ -237,6 +237,10 @@ data class DisplaySettings(
     val artCacheQuotaMb: Int = 50
 ) {
     val stretchBlendSpan: Float get() = stretchBlendPoint
+
+    fun isEffectiveDocked(isCramped: Boolean): Boolean {
+        return artDisplayLayout == ArtLayoutOption.DOCKED && !(adaptiveDockedArt && isCramped)
+    }
 }
 
 enum class AutoPanelFallbackMode(val displayName: String, val description: String) {

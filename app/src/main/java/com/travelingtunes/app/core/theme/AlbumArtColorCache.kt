@@ -28,10 +28,14 @@ class AlbumArtColorCache private constructor() {
 
     companion object {
         val instance = AlbumArtColorCache()
-        private const val CURRENT_CACHE_VERSION = 3
+        private const val CURRENT_CACHE_VERSION = 4
+
+        fun makeKey(songId: Long, priority: ArtColorPriority): String {
+            return "v${CURRENT_CACHE_VERSION}_${songId}_${priority.name}"
+        }
 
         fun makeKey(songId: Long, innerEdge: InnerEdge?, priority: ArtColorPriority): String {
-            return "v${CURRENT_CACHE_VERSION}_${songId}_${innerEdge?.name ?: "NONE"}_${priority.name}"
+            return makeKey(songId, priority)
         }
     }
 
@@ -39,8 +43,12 @@ class AlbumArtColorCache private constructor() {
         return themeCache.get(key)
     }
 
+    fun get(songId: Long, priority: ArtColorPriority): ColorTheme? {
+        return themeCache.get(makeKey(songId, priority))
+    }
+
     fun get(songId: Long, innerEdge: InnerEdge?, priority: ArtColorPriority): ColorTheme? {
-        return themeCache.get(makeKey(songId, innerEdge, priority))
+        return get(songId, priority)
     }
 
     fun getAnyForSong(songId: Long): ColorTheme? {
@@ -55,8 +63,12 @@ class AlbumArtColorCache private constructor() {
         themeCache.put(key, theme)
     }
 
+    fun put(songId: Long, priority: ArtColorPriority, theme: ColorTheme) {
+        themeCache.put(makeKey(songId, priority), theme)
+    }
+
     fun put(songId: Long, innerEdge: InnerEdge?, priority: ArtColorPriority, theme: ColorTheme) {
-        themeCache.put(makeKey(songId, innerEdge, priority), theme)
+        put(songId, priority, theme)
     }
 
     fun clear() {
@@ -76,10 +88,10 @@ class AlbumArtColorCache private constructor() {
     suspend fun getOrExtract(
         context: Context,
         song: Song,
-        innerEdge: InnerEdge?,
-        priority: ArtColorPriority
+        innerEdge: InnerEdge? = null,
+        priority: ArtColorPriority = ArtColorPriority.CENTER
     ): ColorTheme = kotlinx.coroutines.coroutineScope {
-        val key = makeKey(song.id, innerEdge, priority)
+        val key = makeKey(song.id, priority)
         val cached = themeCache.get(key)
         if (cached != null) return@coroutineScope cached
 
@@ -94,14 +106,13 @@ class AlbumArtColorCache private constructor() {
             val extracted = if (bitmap != null) {
                 AlbumArtColorExtractor.extractThemeFromBitmap(
                     bitmap = bitmap,
-                    innerEdge = innerEdge,
+                    innerEdge = null,
                     priority = priority
                 )
             } else {
                 ColorTheme.MATCH_ALBUM_ART
             }
             themeCache.put(key, extracted)
-            themeCache.put(makeKey(song.id, null, priority), extracted)
             inFlightJobs.remove(key)
             extracted
         }
@@ -113,10 +124,10 @@ class AlbumArtColorCache private constructor() {
     fun preCacheSongTheme(
         context: Context,
         song: Song,
-        innerEdge: InnerEdge?,
-        priority: ArtColorPriority
+        innerEdge: InnerEdge? = null,
+        priority: ArtColorPriority = ArtColorPriority.CENTER
     ) {
-        val key = makeKey(song.id, innerEdge, priority)
+        val key = makeKey(song.id, priority)
         if (themeCache.get(key) != null) return
 
         scope.launch {
@@ -127,8 +138,8 @@ class AlbumArtColorCache private constructor() {
     fun preCacheSongs(
         context: Context,
         songs: List<Song?>,
-        innerEdge: InnerEdge?,
-        priority: ArtColorPriority
+        innerEdge: InnerEdge? = null,
+        priority: ArtColorPriority = ArtColorPriority.CENTER
     ) {
         val nonNullSongs = songs.filterNotNull().distinctBy { it.id }
         if (nonNullSongs.isEmpty()) return

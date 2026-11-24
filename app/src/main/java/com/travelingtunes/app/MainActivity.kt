@@ -392,30 +392,10 @@ class MainActivity : ComponentActivity() {
             var dynamicAlbumArtTheme by remember { mutableStateOf<com.travelingtunes.app.core.model.ColorTheme?>(null) }
             var lastExtractedTheme by remember { mutableStateOf<com.travelingtunes.app.core.model.ColorTheme?>(null) }
 
-            val configuration = LocalConfiguration.current
-            val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            val innerEdge = if (displaySettings.artDisplayLayout == com.travelingtunes.app.core.model.ArtLayoutOption.DOCKED && displaySettings.showAlbumArt) {
-                if (isLandscape) {
-                    when (displaySettings.artAlignmentLandscape) {
-                        com.travelingtunes.app.core.model.ArtAlignmentLandscape.RIGHT -> com.travelingtunes.app.core.theme.InnerEdge.LEFT
-                        com.travelingtunes.app.core.model.ArtAlignmentLandscape.TOP -> com.travelingtunes.app.core.theme.InnerEdge.BOTTOM
-                        com.travelingtunes.app.core.model.ArtAlignmentLandscape.BOTTOM -> com.travelingtunes.app.core.theme.InnerEdge.TOP
-                        else -> com.travelingtunes.app.core.theme.InnerEdge.RIGHT
-                    }
-                } else {
-                    when (displaySettings.artAlignmentPortrait) {
-                        com.travelingtunes.app.core.model.ArtAlignmentPortrait.BOTTOM -> com.travelingtunes.app.core.theme.InnerEdge.TOP
-                        com.travelingtunes.app.core.model.ArtAlignmentPortrait.LEFT -> com.travelingtunes.app.core.theme.InnerEdge.RIGHT
-                        com.travelingtunes.app.core.model.ArtAlignmentPortrait.RIGHT -> com.travelingtunes.app.core.theme.InnerEdge.LEFT
-                        else -> com.travelingtunes.app.core.theme.InnerEdge.BOTTOM
-                    }
-                }
-            } else null
-
-            LaunchedEffect(currentSong?.id, currentSong?.artworkUri, innerEdge, displaySettings.matchArtColorPriority) {
+            LaunchedEffect(currentSong?.id, currentSong?.artworkUri, displaySettings.matchArtColorPriority) {
                 val song = currentSong
                 if (song != null) {
-                    val cacheKey = com.travelingtunes.app.core.theme.AlbumArtColorCache.makeKey(song.id, innerEdge, displaySettings.matchArtColorPriority)
+                    val cacheKey = com.travelingtunes.app.core.theme.AlbumArtColorCache.makeKey(song.id, displaySettings.matchArtColorPriority)
                     val cached = com.travelingtunes.app.core.theme.AlbumArtColorCache.instance.get(cacheKey)
                         ?: com.travelingtunes.app.core.theme.AlbumArtColorCache.instance.getAnyForSong(song.id)
                     if (cached != null) {
@@ -424,7 +404,6 @@ class MainActivity : ComponentActivity() {
                     val extracted = com.travelingtunes.app.core.theme.AlbumArtColorCache.instance.getOrExtract(
                         context = applicationContext,
                         song = song,
-                        innerEdge = innerEdge,
                         priority = displaySettings.matchArtColorPriority
                     )
                     lastExtractedTheme = extracted
