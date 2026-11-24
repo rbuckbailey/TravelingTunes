@@ -108,6 +108,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -4253,31 +4254,86 @@ private fun SystemLoggingSettingsContent(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text("System Logs & Error History", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
                     IconButton(onClick = {
-                        CrashLogManager.clearCrashLogs(context)
-                        appCrashLogText = "No app crash logs recorded."
-                        playbackErrorLogText = "No playback error logs recorded."
+                        if (selectedLogTab == 2) {
+                            com.travelingtunes.app.core.media.AutoHintLogger.clearLogs(context)
+                        } else {
+                            CrashLogManager.clearCrashLogs(context)
+                            appCrashLogText = "No app crash logs recorded."
+                            playbackErrorLogText = "No playback error logs recorded."
+                        }
                     }) {
                         Icon(Icons.Default.Delete, contentDescription = "Clear All Logs", tint = MaterialTheme.colorScheme.error)
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                val autoHintEvents by com.travelingtunes.app.core.media.AutoHintLogger.hintEventsFlow.collectAsState()
+                var showAutoHintDialogFromLogs by remember { mutableStateOf(false) }
+                if (showAutoHintDialogFromLogs) {
+                    AutoHintReportDialog(onDismiss = { showAutoHintDialogFromLogs = false })
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     FilterChip(
                         selected = selectedLogTab == 0,
                         border = menuFilterChipBorder(selectedLogTab == 0),
                         onClick = { selectedLogTab = 0 },
-                        label = { Text("App Crash Logs") }
+                        label = { Text("App Crashes") }
                     )
                     FilterChip(
                         selected = selectedLogTab == 1,
                         border = menuFilterChipBorder(selectedLogTab == 1),
                         onClick = { selectedLogTab = 1 },
-                        label = { Text("Playback Error Logs") }
+                        label = { Text("Playback Errors") }
+                    )
+                    FilterChip(
+                        selected = selectedLogTab == 2,
+                        border = menuFilterChipBorder(selectedLogTab == 2),
+                        onClick = { selectedLogTab = 2 },
+                        label = { Text("Android Auto (${autoHintEvents.size})") }
                     )
                 }
 
-                val currentLogText = if (selectedLogTab == 0) appCrashLogText else playbackErrorLogText
+                var autoLogSearchQuery by remember { mutableStateOf("") }
+
+                val rawLogText = when (selectedLogTab) {
+                    0 -> appCrashLogText
+                    1 -> playbackErrorLogText
+                    else -> com.travelingtunes.app.core.media.AutoHintLogger.exportToMarkdownTableReport()
+                }
+
+                val currentLogText = remember(rawLogText, selectedLogTab, autoLogSearchQuery) {
+                    if (selectedLogTab == 2 && autoLogSearchQuery.isNotBlank()) {
+                        val q = autoLogSearchQuery.trim().lowercase()
+                        rawLogText.lines().filter { line ->
+                            line.lowercase().contains(q) || line.startsWith("|") || line.startsWith("#")
+                        }.joinToString("\n")
+                    } else {
+                        rawLogText
+                    }
+                }
+
+                if (selectedLogTab == 2) {
+                    OutlinedTextField(
+                        value = autoLogSearchQuery,
+                        onValueChange = { autoLogSearchQuery = it },
+                        placeholder = { Text("Filter Auto logs (e.g. sizeHintPx, gearhead, 63%, hints...)", fontSize = 11.sp) },
+                        leadingIcon = {
+                            Icon(androidx.compose.material.icons.Icons.Default.Search, contentDescription = "Search", modifier = Modifier.size(16.dp))
+                        },
+                        trailingIcon = {
+                            if (autoLogSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { autoLogSearchQuery = "" }) {
+                                    Icon(androidx.compose.material.icons.Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall
+                    )
+                }
+
                 val isLogEmpty = currentLogText.startsWith("No ")
 
                 Box(
@@ -4298,15 +4354,36 @@ private fun SystemLoggingSettingsContent(
                     )
                 }
 
-                if (!isLogEmpty) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = { CrashLogManager.shareCrashLog(context, currentLogText) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Share Error Log")
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (!isLogEmpty) {
+                        Button(
+                            onClick = {
+                                if (selectedLogTab == 2) {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Android Auto Diagnostic Log", currentLogText))
+                                    android.widget.Toast.makeText(context, "Android Auto log copied to clipboard", android.widget.Toast.LENGTH_SHORT).show()
+                                } else {
+                                    CrashLogManager.shareCrashLog(context, currentLogText)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (selectedLogTab == 2) "Copy Auto Log" else "Share Log")
+                        }
+                    }
+
+                    if (selectedLogTab == 2) {
+                        OutlinedButton(
+                            onClick = { showAutoHintDialogFromLogs = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Assessment, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Open Table Dialog")
+                        }
                     }
                 }
             }
@@ -4938,15 +5015,73 @@ private fun AndroidAutoSettingsContent(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         var localAutoSafeZoneRatio by remember(displaySettings.autoSafeZoneRatio) { mutableFloatStateOf(displaySettings.autoSafeZoneRatio) }
-                        Slider(
-                            value = localAutoSafeZoneRatio,
-                            onValueChange = { newValue -> localAutoSafeZoneRatio = newValue },
-                            onValueChangeFinished = {
-                                onUpdateDisplaySettings(displaySettings.copy(autoSafeZoneRatio = localAutoSafeZoneRatio))
-                            },
-                            valueRange = 0.20f..1.00f,
-                            steps = 79
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Slider(
+                                value = localAutoSafeZoneRatio,
+                                onValueChange = { newValue -> localAutoSafeZoneRatio = newValue },
+                                onValueChangeFinished = {
+                                    onUpdateDisplaySettings(displaySettings.copy(autoSafeZoneRatio = localAutoSafeZoneRatio))
+                                },
+                                valueRange = 0.20f..1.00f,
+                                steps = 79,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    val fingerprint = com.travelingtunes.app.core.media.captureCurrentAutoViewFingerprint(
+                                        context = context,
+                                        isMapsSuggestions = false,
+                                        customRatio = localAutoSafeZoneRatio
+                                    )
+                                    onUpdateDisplaySettings(displaySettings.copy(
+                                        autoSafeZoneRatio = localAutoSafeZoneRatio,
+                                        learnedStandardViewFingerprint = fingerprint
+                                    ))
+                                    com.travelingtunes.app.core.media.MusicPlaybackService.activeAutoSafeZoneRatio = localAutoSafeZoneRatio
+                                    com.travelingtunes.app.core.media.AutoArtworkCache.clearCache(context)
+                                    com.travelingtunes.app.core.media.MusicPlaybackService.instance?.refreshCurrentTrackArtworkForAuto()
+
+                                    val infoStr = if (fingerprint.sizeHintPx > 0) "${fingerprint.sizeHintPx}px hint" else "${fingerprint.width}x${fingerprint.height}"
+                                    android.widget.Toast.makeText(context, "Captured view ($infoStr) & applied ${(localAutoSafeZoneRatio * 100).toInt()}% scale to Android Auto!", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Default.AutoFixHigh,
+                                    contentDescription = "Capture / Learn This View",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        displaySettings.learnedStandardViewFingerprint?.let { learned ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                            ) {
+                                val infoStr = if (learned.sizeHintPx > 0) "${learned.sizeHintPx}px size hint" else "${learned.width}x${learned.height}"
+                                val pctStr = (learned.customRatio * 100).toInt()
+                                Text(
+                                    text = "Learned View: $infoStr @ $pctStr%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Clear",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.clickable {
+                                        onUpdateDisplaySettings(displaySettings.copy(learnedStandardViewFingerprint = null))
+                                    }
+                                )
+                            }
+                        }
 
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -4955,7 +5090,7 @@ private fun AndroidAutoSettingsContent(
                             val presetValues = listOf(
                                 0.50f to "50% (Compact)",
                                 0.65f to "65% (Small Split)",
-                                0.80f to "80% (Default)",
+                                0.76f to "76% (Default)",
                                 1.00f to "100% (Full)"
                             )
                             presetValues.forEach { (ratio, label) ->
@@ -4989,15 +5124,73 @@ private fun AndroidAutoSettingsContent(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         var localAutoMapsSafeZoneRatio by remember(displaySettings.autoMapsSafeZoneRatio) { mutableFloatStateOf(displaySettings.autoMapsSafeZoneRatio) }
-                        Slider(
-                            value = localAutoMapsSafeZoneRatio,
-                            onValueChange = { newValue -> localAutoMapsSafeZoneRatio = newValue },
-                            onValueChangeFinished = {
-                                onUpdateDisplaySettings(displaySettings.copy(autoMapsSafeZoneRatio = localAutoMapsSafeZoneRatio))
-                            },
-                            valueRange = 0.20f..1.00f,
-                            steps = 79
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Slider(
+                                value = localAutoMapsSafeZoneRatio,
+                                onValueChange = { newValue -> localAutoMapsSafeZoneRatio = newValue },
+                                onValueChangeFinished = {
+                                    onUpdateDisplaySettings(displaySettings.copy(autoMapsSafeZoneRatio = localAutoMapsSafeZoneRatio))
+                                },
+                                valueRange = 0.20f..1.00f,
+                                steps = 79,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    val fingerprint = com.travelingtunes.app.core.media.captureCurrentAutoViewFingerprint(
+                                        context = context,
+                                        isMapsSuggestions = true,
+                                        customRatio = localAutoMapsSafeZoneRatio
+                                    )
+                                    onUpdateDisplaySettings(displaySettings.copy(
+                                        autoMapsSafeZoneRatio = localAutoMapsSafeZoneRatio,
+                                        learnedMapsViewFingerprint = fingerprint
+                                    ))
+                                    com.travelingtunes.app.core.media.MusicPlaybackService.activeAutoSafeZoneRatio = localAutoMapsSafeZoneRatio
+                                    com.travelingtunes.app.core.media.AutoArtworkCache.clearCache(context)
+                                    com.travelingtunes.app.core.media.MusicPlaybackService.instance?.refreshCurrentTrackArtworkForAuto()
+
+                                    val infoStr = if (fingerprint.sizeHintPx > 0) "${fingerprint.sizeHintPx}px hint" else "${fingerprint.width}x${fingerprint.height}"
+                                    android.widget.Toast.makeText(context, "Captured view ($infoStr) & applied ${(localAutoMapsSafeZoneRatio * 100).toInt()}% scale to Android Auto!", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Default.AutoFixHigh,
+                                    contentDescription = "Capture / Learn This View",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        displaySettings.learnedMapsViewFingerprint?.let { learned ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                            ) {
+                                val infoStr = if (learned.sizeHintPx > 0) "${learned.sizeHintPx}px size hint" else "${learned.width}x${learned.height}"
+                                val pctStr = (learned.customRatio * 100).toInt()
+                                Text(
+                                    text = "Learned View: $infoStr @ $pctStr%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Clear",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.clickable {
+                                        onUpdateDisplaySettings(displaySettings.copy(learnedMapsViewFingerprint = null))
+                                    }
+                                )
+                            }
+                        }
 
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -5005,7 +5198,7 @@ private fun AndroidAutoSettingsContent(
                         ) {
                             val mapsPresetValues = listOf(
                                 0.50f to "50% (Compact)",
-                                0.60f to "60% (Default)",
+                                0.63f to "63% (Default)",
                                 0.75f to "75% (Medium)",
                                 1.00f to "100% (Full)"
                             )
@@ -5080,6 +5273,38 @@ private fun AndroidAutoSettingsContent(
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
+                        Text(
+                            text = "Default Panel Mode Fallback",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Control fallback format for head units that omit display size hints.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        val fallbackOptions = com.travelingtunes.app.core.model.AutoPanelFallbackMode.entries
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        ) {
+                            fallbackOptions.forEach { option ->
+                                val isSelected = displaySettings.autoPanelFallbackMode == option
+                                FilterChip(
+                                    selected = isSelected,
+                                    border = menuFilterChipBorder(isSelected),
+                                    onClick = {
+                                        onUpdateDisplaySettings(displaySettings.copy(autoPanelFallbackMode = option))
+                                    },
+                                    label = { Text(option.displayName, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
                         val activePanelName = com.travelingtunes.app.core.media.MusicPlaybackService.activeAutoPanelType?.name ?: "Auto / Default"
                         val sizeHintText = if (com.travelingtunes.app.core.media.MusicPlaybackService.activeAutoDisplaySizeHintPx > 0) {
                             "${com.travelingtunes.app.core.media.MusicPlaybackService.activeAutoDisplaySizeHintPx}px"
@@ -5099,6 +5324,26 @@ private fun AndroidAutoSettingsContent(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        var showAutoHintDialog by remember { mutableStateOf(false) }
+                        if (showAutoHintDialog) {
+                            AutoHintReportDialog(onDismiss = { showAutoHintDialog = false })
+                        }
+
+                        Button(
+                            onClick = { showAutoHintDialog = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Default.Assessment,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("View Android Auto Screen Hint Diagnostic Log")
+                        }
 
                         Spacer(modifier = Modifier.height(8.dp))
 

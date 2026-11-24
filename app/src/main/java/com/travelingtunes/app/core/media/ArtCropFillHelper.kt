@@ -348,8 +348,8 @@ object ArtCropFillHelper {
         height: Int = 0,
         sizeHintPx: Int = -1,
         hasMapsSuggestions: Boolean = false,
-        userSettingRatio: Float = 0.80f,
-        userMapsSettingRatio: Float = 0.60f,
+        userSettingRatio: Float = 0.76f,
+        userMapsSettingRatio: Float = 0.63f,
         autoAdaptiveScaling: Boolean = true
     ): Pair<Float, ArtAlignmentPosition> {
         if (!autoAdaptiveScaling) {
@@ -364,23 +364,17 @@ object ArtCropFillHelper {
             return Pair(userMapsSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.BOTTOM_CENTER)
         }
 
-        if (sizeHintPx > 360) {
+        val isWidescreen = (width > 0 && height > 0 && width.toFloat() / height >= 1.25f) || width >= 500
+        if (isWidescreen && (sizeHintPx > 320 || sizeHintPx == -1)) {
             return Pair(1.00f, ArtAlignmentPosition.CENTER)
         }
 
-        if (width > 0 && height > 0) {
-            val aspectRatio = width.toFloat() / height.toFloat()
-            // 1. Dedicated Artwork Box (Widescreen display or side-by-side tile: AR >= 1.25 or width >= 500)
-            if (aspectRatio >= 1.25f || width >= 500) {
-                return Pair(1.00f, ArtAlignmentPosition.CENTER)
-            }
+        if (sizeHintPx > 440) {
+            return Pair(1.00f, ArtAlignmentPosition.CENTER)
+        }
 
-            return when {
-                aspectRatio < 0.90f -> Pair(0.70f, ArtAlignmentPosition.TOP_CENTER) // Narrow vertical tile
-                height in 1..340 -> Pair(0.75f, ArtAlignmentPosition.TOP_CENTER)   // Short tile (controls overlay bottom 25%)
-                height in 341..480 -> Pair(0.82f, ArtAlignmentPosition.CENTER)      // Medium tile
-                else -> Pair(userSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.CENTER) // Standard split-screen tile
-            }
+        if (height in 1..440 || sizeHintPx in 1..440) {
+            return Pair(userMapsSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.BOTTOM_CENTER)
         }
 
         return Pair(userSettingRatio.coerceIn(0.20f, 1.00f), ArtAlignmentPosition.CENTER)
@@ -392,10 +386,12 @@ object ArtCropFillHelper {
         extras: android.os.Bundle? = null,
         connectionHints: android.os.Bundle? = null,
         hasMapsSuggestions: Boolean = false,
-        safeZoneRatio: Float = 0.60f,
+        safeZoneRatio: Float = 0.63f,
         smallPanelHeightThresholdPx: Int = 400
     ): AutoPanelType {
-        if (hasMapsSuggestions) {
+        val effectiveMapsSuggestions = hasMapsSuggestions ||
+            MusicPlaybackService.extractHasMapsSuggestions(extras, connectionHints)
+        if (effectiveMapsSuggestions) {
             return AutoPanelType.SMALL_PORTRAIT_MAPS
         }
 
@@ -416,10 +412,11 @@ object ArtCropFillHelper {
         }
 
         if (surfaceContainer != null && surfaceContainer.width > 0 && surfaceContainer.height > 0) {
+            val isMapsCutoff = surfaceContainer.height < smallPanelHeightThresholdPx
+            if (isMapsCutoff) return AutoPanelType.SMALL_PORTRAIT_MAPS
             val isLandscapeSurface = surfaceContainer.width >= surfaceContainer.height
             if (isLandscapeSurface) return AutoPanelType.FULL_LANDSCAPE
-            val isMapsCutoff = surfaceContainer.height < smallPanelHeightThresholdPx
-            return if (isMapsCutoff) AutoPanelType.SMALL_PORTRAIT_MAPS else AutoPanelType.SMALL_PORTRAIT
+            return AutoPanelType.SMALL_PORTRAIT
         }
 
         if (configuration != null) {

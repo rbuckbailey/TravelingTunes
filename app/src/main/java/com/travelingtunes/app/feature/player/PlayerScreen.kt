@@ -618,8 +618,7 @@ fun PlayerScreen(
 
     val isMondrian = themeSettings.currentThemeName.equals("Mondrian", ignoreCase = true)
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val isCrampedSplitScreen = (context as? android.app.Activity)?.isInMultiWindowMode == true ||
-            (if (isLandscape) configuration.screenHeightDp < 420 else configuration.screenHeightDp < 500)
+    val isCrampedSplitScreen = rememberIsCrampedSplitScreen()
     val isDockedScreen = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
             displaySettings.showAlbumArt &&
             !isMondrian &&
@@ -1417,9 +1416,7 @@ fun PlayerScreen(
         // 2. Gesture Detector Configuration
         val configuration = LocalConfiguration.current
         val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        val contextGesture = LocalContext.current
-        val isCrampedSplitScreenGesture = (contextGesture as? android.app.Activity)?.isInMultiWindowMode == true ||
-                (if (isLandscape) configuration.screenHeightDp < 420 else configuration.screenHeightDp < 500)
+        val isCrampedSplitScreenGesture = rememberIsCrampedSplitScreen()
         val isDockedScreen = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
                 displaySettings.showAlbumArt &&
                 !isMondrian &&
@@ -2082,6 +2079,27 @@ private fun TitleAndButtonsContainer(
 }
 
 @Composable
+fun rememberIsCrampedSplitScreen(): Boolean {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val width = configuration.screenWidthDp
+    val height = configuration.screenHeightDp
+    if (width <= 0 || height <= 0) return false
+
+    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val isInMultiWindow = (context as? android.app.Activity)?.isInMultiWindowMode == true
+    val isCrampedHeight = if (isLandscape) height < 420 else height < 500
+
+    val minDim = kotlin.math.min(width, height).toFloat()
+    val maxDim = kotlin.math.max(width, height).toFloat()
+    val minMaxRatio = minDim / maxDim
+    // Square or nearly square displays (e.g. unfolded Pixel Fold, foldable inner screens where min/max ratio > 0.80)
+    val isSquareScreen = minMaxRatio > 0.80f
+
+    return isInMultiWindow || isCrampedHeight || isSquareScreen
+}
+
+@Composable
 fun rememberPageTheme(
     song: Song?,
     themeSettings: ThemeSettings,
@@ -2208,13 +2226,18 @@ fun PlayerPageContent(
 
     val pageTheme = rememberPageTheme(pageSong, themeSettings, displaySettings)
 
-    val contextLayout = LocalContext.current
-    val isCrampedSplitScreenLayout = (contextLayout as? android.app.Activity)?.isInMultiWindowMode == true ||
-            (if (isLandscape) configuration.screenHeightDp < 420 else configuration.screenHeightDp < 500)
+    val isCrampedSplitScreenLayout = rememberIsCrampedSplitScreen()
     val isDocked = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
             displaySettings.showAlbumArt &&
             !isMondrian &&
             !(displaySettings.adaptiveDockedArt && isCrampedSplitScreenLayout)
+
+    LaunchedEffect(isCrampedSplitScreenLayout, displaySettings.adaptiveDockedArt) {
+        if (displaySettings.adaptiveDockedArt) {
+            val targetProfileId = if (isCrampedSplitScreenLayout) Profile.UNDOCKED_ID else Profile.DOCKED_ID
+            effectiveSettingsDataStore.switchProfileForAdaptiveArt(targetProfileId)
+        }
+    }
 
     TravelingTunesTheme(
         themeSettings = themeSettings,
@@ -2888,11 +2911,7 @@ fun PlayerAlbumArtBackground(
     }
 
     val imgBitmap = bitmap
-    val contextBg = LocalContext.current
-    val configurationBg = LocalConfiguration.current
-    val isLandscapeBg = configurationBg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val isCrampedSplitScreenBg = (contextBg as? android.app.Activity)?.isInMultiWindowMode == true ||
-            (if (isLandscapeBg) configurationBg.screenHeightDp < 420 else configurationBg.screenHeightDp < 500)
+    val isCrampedSplitScreenBg = rememberIsCrampedSplitScreen()
     val isDocked = displaySettings.artDisplayLayout == ArtLayoutOption.DOCKED &&
             !(displaySettings.adaptiveDockedArt && isCrampedSplitScreenBg)
 

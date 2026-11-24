@@ -183,7 +183,7 @@ class ArtCropFillTest {
         org.mockito.Mockito.`when`(bundleSmall.getInt("android.media.extras.MEDIA_ART_SIZE_HINT_PX")).thenReturn(200)
 
         val ratioSmall = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(settings, extras = bundleSmall)
-        assertEquals(0.80f, ratioSmall, 0.001f)
+        assertEquals(0.60f, ratioSmall, 0.001f)
 
         val ratioLandscape = com.travelingtunes.app.core.media.getEffectiveAutoSafeZoneRatio(
             settings,

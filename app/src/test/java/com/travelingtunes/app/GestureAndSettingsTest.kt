@@ -1020,7 +1020,7 @@ class GestureAndSettingsTest {
         assertTrue(jsonStr.contains("\"autoCategoryOrder\": \"FOLDERS,SONGS\""))
         assertTrue(jsonStr.contains("\"autoShowAlbumArt\": false"))
         assertTrue(jsonStr.contains("\"autoVoiceSearch\": true"))
-        assertTrue(jsonStr.contains("\"autoSafeZoneRatio\": 0.8"))
+        assertTrue(jsonStr.contains("\"autoSafeZoneRatio\": 0.76"))
         assertTrue(jsonStr.contains("\"autoArtPaddingMode\": \"FILL\""))
         assertTrue(jsonStr.contains("\"autoAdaptiveScaling\": true"))
     }
@@ -2361,6 +2361,35 @@ class GestureAndSettingsTest {
         assertEquals(Profile.UNDOCKED_ID, stack.first())
         assertTrue(stack.contains(Profile.UNDOCKED_ID))
         assertFalse(stack.contains(Profile.DOCKED_ID))
+    }
+
+    @Test
+    fun testAdaptiveArtUnfoldedPixelFoldLogic() {
+        fun shouldUndockAdaptively(widthDp: Int, heightDp: Int, isInMultiWindow: Boolean): Boolean {
+            if (widthDp <= 0 || heightDp <= 0) return false
+            val isLandscape = widthDp > heightDp
+            val isCrampedHeight = if (isLandscape) heightDp < 420 else heightDp < 500
+            val minDim = kotlin.math.min(widthDp, heightDp).toFloat()
+            val maxDim = kotlin.math.max(widthDp, heightDp).toFloat()
+            val minMaxRatio = minDim / maxDim
+            val isSquareScreen = minMaxRatio > 0.80f
+            return isInMultiWindow || isCrampedHeight || isSquareScreen
+        }
+
+        // Unfolded Pixel Fold (840dp x 780dp) -> Square ratio (0.928) -> should temporarily undock!
+        assertTrue(shouldUndockAdaptively(840, 780, isInMultiWindow = false))
+
+        // Folded Pixel Fold outer screen (412dp x 915dp) -> Tall portrait (0.450) -> should NOT force undock
+        assertFalse(shouldUndockAdaptively(412, 915, isInMultiWindow = false))
+
+        // Standard wide landscape (915dp x 550dp) -> Wide ratio (0.601) -> should NOT force undock
+        assertFalse(shouldUndockAdaptively(915, 550, isInMultiWindow = false))
+
+        // Cramped landscape (850dp x 390dp) -> Height < 420dp -> should temporarily undock!
+        assertTrue(shouldUndockAdaptively(850, 390, isInMultiWindow = false))
+
+        // Multi-window split screen -> should temporarily undock!
+        assertTrue(shouldUndockAdaptively(915, 550, isInMultiWindow = true))
     }
 
     @Test

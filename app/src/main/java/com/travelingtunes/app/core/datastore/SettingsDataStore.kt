@@ -178,6 +178,9 @@ class SettingsDataStore(private val context: Context) {
         val KEY_AUTO_MAPS_SAFE_ZONE_RATIO = floatPreferencesKey("autoMapsSafeZoneRatio")
         val KEY_AUTO_ART_PADDING_MODE = stringPreferencesKey("autoArtPaddingMode")
         val KEY_AUTO_ADAPTIVE_SCALING = booleanPreferencesKey("autoAdaptiveScaling")
+        val KEY_AUTO_PANEL_FALLBACK_MODE = stringPreferencesKey("autoPanelFallbackMode")
+        val KEY_LEARNED_MAPS_VIEW_FINGERPRINT = stringPreferencesKey("learnedMapsViewFingerprint")
+        val KEY_LEARNED_STANDARD_VIEW_FINGERPRINT = stringPreferencesKey("learnedStandardViewFingerprint")
         val KEY_ART_CACHE_MODE = stringPreferencesKey("artCacheMode")
         val KEY_AUTO_PURGE_ARTWORK_CACHE = booleanPreferencesKey("autoPurgeArtworkCache")
         val KEY_ART_CACHE_QUOTA_MB = intPreferencesKey("artCacheQuotaMb")
@@ -520,10 +523,21 @@ class SettingsDataStore(private val context: Context) {
             denoiseDampeningIntensity = getFloat(KEY_DENOISE_INTENSITY, "DENOISE_INTENSITY", 0.7f),
             miniPlayerActionButtonOrder = miniPlayerActionButtonOrder,
             autoActionButtonOrder = autoActionButtonOrder,
-            autoSafeZoneRatio = getFloat(KEY_AUTO_SAFE_ZONE_RATIO, "AUTO_autoSafeZoneRatio", 0.80f),
-            autoMapsSafeZoneRatio = getFloat(KEY_AUTO_MAPS_SAFE_ZONE_RATIO, "AUTO_autoMapsSafeZoneRatio", 0.60f),
+            autoSafeZoneRatio = getFloat(KEY_AUTO_SAFE_ZONE_RATIO, "AUTO_autoSafeZoneRatio", 0.76f),
+            autoMapsSafeZoneRatio = getFloat(KEY_AUTO_MAPS_SAFE_ZONE_RATIO, "AUTO_autoMapsSafeZoneRatio", 0.63f),
             autoArtPaddingMode = getString(KEY_AUTO_ART_PADDING_MODE, "AUTO_autoArtPaddingMode", "FILL"),
             autoAdaptiveScaling = getBool(KEY_AUTO_ADAPTIVE_SCALING, "AUTO_autoAdaptiveScaling", true),
+            autoPanelFallbackMode = try {
+                com.travelingtunes.app.core.model.AutoPanelFallbackMode.valueOf(
+                    getString(KEY_AUTO_PANEL_FALLBACK_MODE, "AUTO_autoPanelFallbackMode", "ADAPTIVE_AUTO_DETECT")
+                )
+            } catch (_: Exception) { com.travelingtunes.app.core.model.AutoPanelFallbackMode.ADAPTIVE_AUTO_DETECT },
+            learnedMapsViewFingerprint = com.travelingtunes.app.core.model.AutoViewFingerprint.fromJson(
+                getString(KEY_LEARNED_MAPS_VIEW_FINGERPRINT, "AUTO_learnedMapsViewFingerprint", "")
+            ),
+            learnedStandardViewFingerprint = com.travelingtunes.app.core.model.AutoViewFingerprint.fromJson(
+                getString(KEY_LEARNED_STANDARD_VIEW_FINGERPRINT, "AUTO_learnedStandardViewFingerprint", "")
+            ),
             artCacheMode = try {
                 com.travelingtunes.app.core.model.ArtCacheMode.valueOf(getString(KEY_ART_CACHE_MODE, "ART_artCacheMode", "BALANCED"))
             } catch (_: Exception) { com.travelingtunes.app.core.model.ArtCacheMode.BALANCED },
@@ -1800,6 +1814,9 @@ class SettingsDataStore(private val context: Context) {
                 prefs[KEY_AUTO_MAPS_SAFE_ZONE_RATIO] = update.autoMapsSafeZoneRatio
                 prefs[KEY_AUTO_ART_PADDING_MODE] = update.autoArtPaddingMode
                 prefs[KEY_AUTO_ADAPTIVE_SCALING] = update.autoAdaptiveScaling
+                prefs[KEY_AUTO_PANEL_FALLBACK_MODE] = update.autoPanelFallbackMode.name
+                update.learnedMapsViewFingerprint?.toJson()?.let { prefs[KEY_LEARNED_MAPS_VIEW_FINGERPRINT] = it } ?: prefs.remove(KEY_LEARNED_MAPS_VIEW_FINGERPRINT)
+                update.learnedStandardViewFingerprint?.toJson()?.let { prefs[KEY_LEARNED_STANDARD_VIEW_FINGERPRINT] = it } ?: prefs.remove(KEY_LEARNED_STANDARD_VIEW_FINGERPRINT)
                 prefs[KEY_ART_CACHE_MODE] = update.artCacheMode.name
                 prefs[KEY_AUTO_PURGE_ARTWORK_CACHE] = update.autoPurgeArtworkCache
                 prefs[KEY_ART_CACHE_QUOTA_MB] = update.artCacheQuotaMb

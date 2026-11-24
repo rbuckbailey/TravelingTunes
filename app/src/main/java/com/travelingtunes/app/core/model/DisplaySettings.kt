@@ -225,15 +225,25 @@ data class DisplaySettings(
         GestureAction.TOGGLE_REPEAT,
         GestureAction.SHUFFLE_ALL_SONGS
     ),
-    val autoSafeZoneRatio: Float = 0.80f,
-    val autoMapsSafeZoneRatio: Float = 0.60f,
+    val autoSafeZoneRatio: Float = 0.76f,
+    val autoMapsSafeZoneRatio: Float = 0.63f,
     val autoArtPaddingMode: String = "FILL",
     val autoAdaptiveScaling: Boolean = true,
+    val autoPanelFallbackMode: AutoPanelFallbackMode = AutoPanelFallbackMode.ADAPTIVE_AUTO_DETECT,
+    val learnedMapsViewFingerprint: AutoViewFingerprint? = null,
+    val learnedStandardViewFingerprint: AutoViewFingerprint? = null,
     val artCacheMode: ArtCacheMode = ArtCacheMode.BALANCED,
     val autoPurgeArtworkCache: Boolean = true,
     val artCacheQuotaMb: Int = 50
 ) {
     val stretchBlendSpan: Float get() = stretchBlendPoint
+}
+
+enum class AutoPanelFallbackMode(val displayName: String, val description: String) {
+    ADAPTIVE_AUTO_DETECT("Adaptive Auto-Detect", "Automatically detects split view vs full screen using multi-signal analysis"),
+    FORCE_MAPS_SUGGESTIONS_63("Force Split with Suggestions (63%)", "Forces 63% scale & bottom-center positioning for split-screen with maps"),
+    FORCE_STANDARD_SPLIT_76("Force Standard Split View (76%)", "Forces 76% scale & center positioning for standard split-screen"),
+    FORCE_FULL_SCREEN_100("Force Full Screen Mode (100%)", "Forces 100% full scale for widescreen displays")
 }
 
 enum class ArtCacheMode(val displayName: String, val description: String) {

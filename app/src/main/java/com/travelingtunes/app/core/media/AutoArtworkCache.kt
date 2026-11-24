@@ -38,7 +38,7 @@ object AutoArtworkCache {
         connectionHints: android.os.Bundle? = null,
         hasMapsSuggestions: Boolean = false,
         paddingModeStr: String = "FILL",
-        safeZoneRatio: Float = 0.60f
+        safeZoneRatio: Float = 0.63f
     ): Uri? {
         val hasExplicitHints = surfaceContainer != null || configuration != null ||
             extras?.containsKey("android.media.extras.MEDIA_ART_SIZE_PIXELS") == true ||
@@ -76,7 +76,7 @@ object AutoArtworkCache {
         carContext: CarContext,
         hasMapsSuggestions: Boolean = false,
         paddingModeStr: String = "FILL",
-        safeZoneRatio: Float = 0.60f
+        safeZoneRatio: Float = 0.63f
     ): Uri? {
         val panelType = ArtCropFillHelper.determineAutoPanelType(carContext, hasMapsSuggestions)
         return getAutoArtwork(context, song, panelType, paddingModeStr, safeZoneRatio)
@@ -89,7 +89,7 @@ object AutoArtworkCache {
         song: Song,
         panelType: AutoPanelType,
         paddingModeStr: String = "FILL",
-        safeZoneRatio: Float = 0.60f,
+        safeZoneRatio: Float = 0.63f,
         alignment: ArtAlignmentPosition = MusicPlaybackService.activeAutoAlignment
     ): Uri? {
         val effectiveAlignment = if (panelType == AutoPanelType.SMALL_PORTRAIT_MAPS) {
