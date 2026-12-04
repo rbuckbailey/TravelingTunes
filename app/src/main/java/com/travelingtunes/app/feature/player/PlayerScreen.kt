@@ -624,36 +624,53 @@ fun PlayerScreen(
             !isMondrian
     val isSeparateTouchZones = isDockedScreen && displaySettings.separateTouchZones
 
-    val artFractionX = if (isLandscape) {
-        if (screenWidthPx > 0f) (screenHeightPx / screenWidthPx).coerceIn(0.2f, 0.45f) else 0.45f
-    } else {
-        0.45f
-    }
-    val artFractionY = if (!isLandscape) {
-        if (screenHeightPx > 0f) (screenWidthPx / screenHeightPx).coerceIn(0.2f, 0.45f) else 0.45f
-    } else {
-        0.45f
+    val activeDockedSong = currentPlaylist.getOrNull(pagerState.currentPage) ?: currentSong
+    var currentDockedArtBitmap by remember(activeDockedSong?.id, activeDockedSong?.artworkUri) {
+        mutableStateOf(activeDockedSong?.id?.let { AlbumArtCache.instance.get(it) })
     }
 
-    val artRegionBoundsNormalized = if (isDockedScreen) {
-        if (isLandscape) {
-            when (displaySettings.artAlignmentLandscape) {
-                com.travelingtunes.app.core.model.ArtAlignmentLandscape.RIGHT -> Rect(1f - artFractionX, 0f, 1f, 1f)
-                com.travelingtunes.app.core.model.ArtAlignmentLandscape.TOP -> Rect(0f, 0f, 1f, artFractionY)
-                com.travelingtunes.app.core.model.ArtAlignmentLandscape.BOTTOM -> Rect(0f, 1f - artFractionY, 1f, 1f)
-                else -> Rect(0f, 0f, artFractionX, 1f)
+    LaunchedEffect(activeDockedSong?.id, activeDockedSong?.artworkUri, activeDockedSong?.contentUri) {
+        if (activeDockedSong != null) {
+            val cached = AlbumArtCache.instance.get(activeDockedSong.id)
+            if (cached != null) {
+                currentDockedArtBitmap = cached
+            } else {
+                val loaded = withContext(Dispatchers.IO) {
+                    loadSongArtwork(context, activeDockedSong)
+                }
+                if (loaded != null) {
+                    val imgBmp = loaded.asImageBitmap()
+                    AlbumArtCache.instance.put(activeDockedSong.id, imgBmp)
+                    currentDockedArtBitmap = imgBmp
+                } else {
+                    currentDockedArtBitmap = null
+                }
             }
         } else {
-            when (displaySettings.artAlignmentPortrait) {
-                com.travelingtunes.app.core.model.ArtAlignmentPortrait.BOTTOM -> Rect(0f, 1f - artFractionY, 1f, 1f)
-                com.travelingtunes.app.core.model.ArtAlignmentPortrait.LEFT -> Rect(0f, 0f, artFractionX, 1f)
-                com.travelingtunes.app.core.model.ArtAlignmentPortrait.RIGHT -> Rect(1f - artFractionX, 0f, 1f, 1f)
-                else -> Rect(0f, 0f, 1f, artFractionY)
-            }
+            currentDockedArtBitmap = null
         }
-    } else {
-        Rect(0f, 0f, 1f, 1f)
     }
+
+    val currentArtAspect = remember(currentDockedArtBitmap) {
+        val bmp = currentDockedArtBitmap?.asAndroidBitmap()
+        if (bmp != null && !bmp.isRecycled && bmp.height > 0) {
+            (bmp.width.toFloat() / bmp.height.toFloat()).coerceIn(0.5f, 2.0f)
+        } else {
+            1.0f
+        }
+    }
+
+    val dockedArtMetrics = remember(displaySettings, isLandscape, configuration.screenWidthDp, configuration.screenHeightDp, currentArtAspect) {
+        calculateDockedArtLayout(
+            displaySettings = displaySettings,
+            isLandscape = isLandscape,
+            screenWidthDp = configuration.screenWidthDp.toFloat(),
+            screenHeightDp = configuration.screenHeightDp.toFloat(),
+            artAspect = currentArtAspect
+        )
+    }
+
+    val artRegionBoundsNormalized = if (isDockedScreen) dockedArtMetrics.artRegionBounds else Rect(0f, 0f, 1f, 1f)
 
     var activeContinuousAction by remember { mutableStateOf<GestureAction?>(null) }
     var pageDragOffsetX by remember { mutableStateOf(0f) }
@@ -1390,7 +1407,6 @@ fun PlayerScreen(
 
         // 2. Gesture Detector Configuration
         val configuration = LocalConfiguration.current
-        val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val isCrampedSplitScreenGesture = rememberIsCrampedSplitScreen()
         val isDockedScreen = displaySettings.isEffectiveDocked(isCrampedSplitScreenGesture) &&
                 displaySettings.showAlbumArt &&
@@ -1398,36 +1414,8 @@ fun PlayerScreen(
 
         val screenWidth = configuration.screenWidthDp.toFloat()
         val screenHeight = configuration.screenHeightDp.toFloat()
-        val artFractionX = if (isLandscape) {
-            if (screenWidth > 0f) (screenHeight / screenWidth).coerceIn(0.2f, 0.45f) else 0.45f
-        } else {
-            0.45f
-        }
-        val artFractionY = if (!isLandscape) {
-            if (screenHeight > 0f) (screenWidth / screenHeight).coerceIn(0.2f, 0.45f) else 0.45f
-        } else {
-            0.45f
-        }
 
-        val regionBounds = if (isDockedScreen) {
-            if (isLandscape) {
-                when (displaySettings.artAlignmentLandscape) {
-                    com.travelingtunes.app.core.model.ArtAlignmentLandscape.RIGHT -> Rect(0f, 0f, 1f - artFractionX, 1f)
-                    com.travelingtunes.app.core.model.ArtAlignmentLandscape.TOP -> Rect(0f, artFractionY, 1f, 1f)
-                    com.travelingtunes.app.core.model.ArtAlignmentLandscape.BOTTOM -> Rect(0f, 0f, 1f, 1f - artFractionY)
-                    else -> Rect(artFractionX, 0f, 1f, 1f)
-                }
-            } else {
-                when (displaySettings.artAlignmentPortrait) {
-                    com.travelingtunes.app.core.model.ArtAlignmentPortrait.BOTTOM -> Rect(0f, 0f, 1f, 1f - artFractionY)
-                    com.travelingtunes.app.core.model.ArtAlignmentPortrait.LEFT -> Rect(artFractionX, 0f, 1f, 1f)
-                    com.travelingtunes.app.core.model.ArtAlignmentPortrait.RIGHT -> Rect(0f, 0f, 1f - artFractionX, 1f)
-                    else -> Rect(0f, artFractionY, 1f, 1f)
-                }
-            }
-        } else {
-            Rect(0f, 0f, 1f, 1f)
-        }
+        val regionBounds = if (isDockedScreen) dockedArtMetrics.titleRegionBounds else Rect(0f, 0f, 1f, 1f)
 
         Box(
             modifier = Modifier
@@ -1954,6 +1942,98 @@ private fun isReverseActionForOpenOverlay(
     }
 
     return false
+}
+
+data class DockedArtLayoutMetrics(
+    val dockEdge: DockAdjacentEdge,
+    val isRow: Boolean,
+    val effectiveArtFractionX: Float,
+    val effectiveArtFractionY: Float,
+    val titleRegionBounds: Rect,
+    val artRegionBounds: Rect
+)
+
+fun calculateDockedArtLayout(
+    displaySettings: DisplaySettings,
+    isLandscape: Boolean,
+    screenWidthDp: Float,
+    screenHeightDp: Float,
+    artAspect: Float = 1.0f
+): DockedArtLayoutMetrics {
+    val (dockEdge, isRow) = if (isLandscape) {
+        when (displaySettings.artAlignmentLandscape) {
+            com.travelingtunes.app.core.model.ArtAlignmentLandscape.RIGHT -> Pair(DockAdjacentEdge.RIGHT, true)
+            com.travelingtunes.app.core.model.ArtAlignmentLandscape.TOP -> Pair(DockAdjacentEdge.TOP, false)
+            com.travelingtunes.app.core.model.ArtAlignmentLandscape.BOTTOM -> Pair(DockAdjacentEdge.BOTTOM, false)
+            else -> Pair(DockAdjacentEdge.LEFT, true)
+        }
+    } else {
+        when (displaySettings.artAlignmentPortrait) {
+            com.travelingtunes.app.core.model.ArtAlignmentPortrait.BOTTOM -> Pair(DockAdjacentEdge.BOTTOM, false)
+            com.travelingtunes.app.core.model.ArtAlignmentPortrait.LEFT -> Pair(DockAdjacentEdge.LEFT, true)
+            com.travelingtunes.app.core.model.ArtAlignmentPortrait.RIGHT -> Pair(DockAdjacentEdge.RIGHT, true)
+            else -> Pair(DockAdjacentEdge.TOP, false)
+        }
+    }
+
+    val baseArtFractionX = if (isLandscape) {
+        if (screenWidthDp > 0f) (screenHeightDp / screenWidthDp).coerceIn(0.2f, 0.45f) else 0.45f
+    } else {
+        0.45f
+    }
+    val baseArtFractionY = if (!isLandscape) {
+        if (screenHeightDp > 0f) (screenWidthDp / screenHeightDp).coerceIn(0.2f, 0.45f) else 0.45f
+    } else {
+        0.45f
+    }
+
+    val safeAspect = if (artAspect > 0f) artAspect.coerceIn(0.5f, 2.0f) else 1.0f
+
+    val effectiveArtFractionX: Float
+    val effectiveArtFractionY: Float
+
+    if (isRow) {
+        val maxArtWidthDp = if (isLandscape) (screenHeightDp * 1.5f) else (screenWidthDp * baseArtFractionX)
+        val artWidthDp = minOf(screenHeightDp * safeAspect, maxArtWidthDp)
+        effectiveArtFractionX = if (screenWidthDp > 0f) (artWidthDp / screenWidthDp).coerceIn(0.1f, 0.9f) else baseArtFractionX
+        effectiveArtFractionY = 1.0f
+    } else {
+        val maxArtHeightDp = screenHeightDp * baseArtFractionY
+        val artHeightDp = minOf(screenWidthDp / safeAspect, maxArtHeightDp)
+        effectiveArtFractionY = if (screenHeightDp > 0f) (artHeightDp / screenHeightDp).coerceIn(0.1f, 0.9f) else baseArtFractionY
+        effectiveArtFractionX = 1.0f
+    }
+
+    val artRegionBounds: Rect
+    val titleRegionBounds: Rect
+
+    when (dockEdge) {
+        DockAdjacentEdge.LEFT -> {
+            artRegionBounds = Rect(0f, 0f, effectiveArtFractionX, 1f)
+            titleRegionBounds = Rect(effectiveArtFractionX, 0f, 1f, 1f)
+        }
+        DockAdjacentEdge.RIGHT -> {
+            artRegionBounds = Rect(1f - effectiveArtFractionX, 0f, 1f, 1f)
+            titleRegionBounds = Rect(0f, 0f, 1f - effectiveArtFractionX, 1f)
+        }
+        DockAdjacentEdge.TOP -> {
+            artRegionBounds = Rect(0f, 0f, 1f, effectiveArtFractionY)
+            titleRegionBounds = Rect(0f, effectiveArtFractionY, 1f, 1f)
+        }
+        DockAdjacentEdge.BOTTOM -> {
+            artRegionBounds = Rect(0f, 1f - effectiveArtFractionY, 1f, 1f)
+            titleRegionBounds = Rect(0f, 0f, 1f, 1f - effectiveArtFractionY)
+        }
+    }
+
+    return DockedArtLayoutMetrics(
+        dockEdge = dockEdge,
+        isRow = isRow,
+        effectiveArtFractionX = effectiveArtFractionX,
+        effectiveArtFractionY = effectiveArtFractionY,
+        titleRegionBounds = titleRegionBounds,
+        artRegionBounds = artRegionBounds
+    )
 }
 
 enum class DockAdjacentEdge {
@@ -4671,9 +4751,18 @@ fun ScreenRegionIconsOverlay(
     val allProfilesState = effectiveSettingsDataStore.profilesFlow.collectAsState(initial = emptyList())
     val allProfilesList = allProfilesState.value
 
-    val artWidthFraction = if (isLandscape && screenWidthDp > 0f) {
-        (screenHeightPx * artAspect * 1.5f / screenWidthDp).coerceIn(0.2f, 0.45f)
-    } else artFractionX
+    val dockedMetrics = if (isDocked && displaySettings != null) {
+        calculateDockedArtLayout(
+            displaySettings = displaySettings,
+            isLandscape = isLandscape,
+            screenWidthDp = screenWidthDp,
+            screenHeightDp = screenHeightPx,
+            artAspect = artAspect
+        )
+    } else null
+
+    val artWidthFraction = dockedMetrics?.effectiveArtFractionX ?: artFractionX
+    val artHeightFraction = dockedMetrics?.effectiveArtFractionY ?: artFractionY
 
     val (titleXMin, titleXMax, artXMin, artXMax) = when (dockAdjacentEdge) {
         DockAdjacentEdge.LEFT -> listOf(artWidthFraction, 1.0f, 0.0f, artWidthFraction)
@@ -4681,7 +4770,7 @@ fun ScreenRegionIconsOverlay(
         else -> listOf(0.0f, 1.0f, 0.0f, 1.0f)
     }
 
-    val blendYBias = artFractionY * 2.0f - 1.0f
+    val blendYBias = artHeightFraction * 2.0f - 1.0f
     val (titleTopBias, titleBottomBias, artTopBias, artBottomBias) = when (dockAdjacentEdge) {
         DockAdjacentEdge.TOP -> listOf(blendYBias, 1.0f, -1.0f, blendYBias)
         DockAdjacentEdge.BOTTOM -> listOf(-1.0f, blendYBias, blendYBias, 1.0f)

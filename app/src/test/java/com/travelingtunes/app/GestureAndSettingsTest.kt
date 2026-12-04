@@ -964,6 +964,57 @@ class GestureAndSettingsTest {
     }
 
     @Test
+    fun testDockedArtOffSquareBarFitAndRegionBounds() {
+        val displaySettings = com.travelingtunes.app.core.model.DisplaySettings(
+            artDisplayLayout = com.travelingtunes.app.core.model.ArtLayoutOption.DOCKED,
+            artAlignmentPortrait = com.travelingtunes.app.core.model.ArtAlignmentPortrait.TOP,
+            artAlignmentLandscape = com.travelingtunes.app.core.model.ArtAlignmentLandscape.LEFT
+        )
+
+        // 1. Square artwork (aspect = 1.0) in Portrait
+        val squarePortrait = com.travelingtunes.app.feature.player.calculateDockedArtLayout(
+            displaySettings = displaySettings,
+            isLandscape = false,
+            screenWidthDp = 400f,
+            screenHeightDp = 800f,
+            artAspect = 1.0f
+        )
+        assertEquals(com.travelingtunes.app.feature.player.DockAdjacentEdge.TOP, squarePortrait.dockEdge)
+        assertEquals(0.45f, squarePortrait.effectiveArtFractionY, 0.001f)
+        assertEquals(0f, squarePortrait.titleRegionBounds.left, 0.001f)
+        assertEquals(0.45f, squarePortrait.titleRegionBounds.top, 0.001f)
+        assertEquals(1f, squarePortrait.titleRegionBounds.right, 0.001f)
+        assertEquals(1f, squarePortrait.titleRegionBounds.bottom, 0.001f)
+
+        // 2. Off-square Wide artwork (aspect = 2.0, e.g. 16:9 banner) in Portrait
+        val widePortrait = com.travelingtunes.app.feature.player.calculateDockedArtLayout(
+            displaySettings = displaySettings,
+            isLandscape = false,
+            screenWidthDp = 400f,
+            screenHeightDp = 800f,
+            artAspect = 2.0f
+        )
+        // Art height = 400 / 2.0 = 200dp. Fraction = 200 / 800 = 0.25f
+        assertEquals(0.25f, widePortrait.effectiveArtFractionY, 0.001f)
+        assertEquals(0.25f, widePortrait.titleRegionBounds.top, 0.001f)
+        assertEquals(0.75f, widePortrait.titleRegionBounds.height, 0.001f)
+
+        // 3. Off-square Tall artwork (aspect = 0.6) in Landscape Left dock
+        val tallLandscape = com.travelingtunes.app.feature.player.calculateDockedArtLayout(
+            displaySettings = displaySettings,
+            isLandscape = true,
+            screenWidthDp = 800f,
+            screenHeightDp = 400f,
+            artAspect = 0.6f
+        )
+        // Art width = 400 * 0.6 = 240dp. Fraction = 240 / 800 = 0.30f
+        assertEquals(com.travelingtunes.app.feature.player.DockAdjacentEdge.LEFT, tallLandscape.dockEdge)
+        assertEquals(0.30f, tallLandscape.effectiveArtFractionX, 0.001f)
+        assertEquals(0.30f, tallLandscape.titleRegionBounds.left, 0.001f)
+        assertEquals(0.70f, tallLandscape.titleRegionBounds.width, 0.001f)
+    }
+
+    @Test
     fun testAutoCategoryDefaultsAndReordering() {
         val defaultDisplay = com.travelingtunes.app.core.model.DisplaySettings()
         assertEquals(6, defaultDisplay.autoCategoryOrder.size)
