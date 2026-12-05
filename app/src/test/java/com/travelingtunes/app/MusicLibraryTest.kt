@@ -118,6 +118,20 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun testAlbumGroupingAndKeyResolution() {
+        val folderPath = "Rock/Pink Floyd/The Wall/Disc 1"
+        val parsed = com.travelingtunes.app.core.media.FolderUtils.parseFolderAndDisc(folderPath)
+        assertEquals("Rock/Pink Floyd/The Wall", parsed.albumFolder)
+        assertEquals(1, parsed.extractedDiscNumber)
+
+        val albumName = com.travelingtunes.app.core.media.FolderUtils.resolveAlbumName("The Wall", folderPath)
+        assertEquals("The Wall", albumName)
+
+        val genericFallbackAlbum = com.travelingtunes.app.core.media.FolderUtils.resolveAlbumName("Unknown Album", folderPath)
+        assertEquals("The Wall", genericFallbackAlbum)
+    }
+
+    @Test
     fun testAsfExtractorHeaderSniffing() {
         val asfHeaderGuid = com.travelingtunes.app.core.media.AsfExtractor.ASF_HEADER_GUID
         assertEquals(16, asfHeaderGuid.size)

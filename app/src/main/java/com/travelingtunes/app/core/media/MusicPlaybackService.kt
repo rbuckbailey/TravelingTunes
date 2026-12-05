@@ -1828,7 +1828,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         }
                         val pagedAlbums = paginateDomainList(albums)
                         items.addAll(pagedAlbums.map { album ->
-                            val albumSongs = getAllSongsHelper().filter { it.album.equals(album.name, ignoreCase = true) }
+                            val albumSongs = musicDatabase.getSongsByAlbum(album.name).ifEmpty { getAllSongsHelper().filter { it.album.equals(album.name, ignoreCase = true) } }
                             val firstSong = albumSongs.firstOrNull()
                             val autoArtUri = if (showArt && firstSong != null && applicationContext != null) {
                                 val effectiveRatio = getEffectiveAutoSafeZoneRatio(autoDisplaySettings, params?.extras, browser.connectionHints)

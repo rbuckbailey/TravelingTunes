@@ -432,22 +432,62 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
     }
 
     suspend fun getSongsByAlbumAndArtist(albumName: String, artistName: String): List<Song> = withContext(Dispatchers.IO) {
-        val all = getAllSongs()
-        val matched = all.filter { song ->
+        val db = readableDatabase
+        val sql = "SELECT * FROM $TABLE_SONGS WHERE $COL_ALBUM = ? OR $COL_ARTIST = ? OR $COL_ALBUM_ARTIST = ? ORDER BY CASE WHEN $COL_DISC_NUMBER > 0 THEN $COL_DISC_NUMBER ELSE 999999 END ASC, CASE WHEN $COL_TRACK_NUMBER > 0 THEN $COL_TRACK_NUMBER ELSE 999999 END ASC, $COL_TITLE COLLATE NOCASE ASC"
+        val cursor = db.rawQuery(sql, arrayOf(albumName, artistName, artistName))
+        val candidateSongs = cursor.use { c ->
+            val songs = ArrayList<Song>(c.count.coerceAtLeast(0))
+            val idx = SongColumnIndices(c)
+            while (c.moveToNext()) {
+                songs.add(cursorToSong(c, idx))
+            }
+            songs
+        }
+        val matched = candidateSongs.filter { song ->
             (song.effectiveAlbum.equals(albumName, ignoreCase = true) || song.album.equals(albumName, ignoreCase = true)) &&
             (song.effectiveAlbumArtist.equals(artistName, ignoreCase = true) || song.artist.equals(artistName, ignoreCase = true) || song.albumArtist.equals(artistName, ignoreCase = true) || song.folderName.equals(artistName, ignoreCase = true))
         }
         if (matched.isNotEmpty()) {
             matched
         } else {
-            all.filter { song ->
+            val albumOnly = candidateSongs.filter { song ->
                 song.effectiveAlbum.equals(albumName, ignoreCase = true) || song.album.equals(albumName, ignoreCase = true)
+            }
+            if (albumOnly.isNotEmpty()) {
+                albumOnly
+            } else {
+                getSongsByAlbum(albumName)
             }
         }
     }
 
     suspend fun getSongsByAlbumKey(albumKey: String): List<Song> = withContext(Dispatchers.IO) {
-        getAllSongs().filter { it.albumKey == albumKey }
+        val db = readableDatabase
+        val cursor = db.rawQuery("SELECT * FROM $TABLE_SONGS ORDER BY $COL_ARTIST COLLATE NOCASE ASC, $COL_ALBUM COLLATE NOCASE ASC, CASE WHEN $COL_DISC_NUMBER > 0 THEN $COL_DISC_NUMBER ELSE 999999 END ASC, CASE WHEN $COL_TRACK_NUMBER > 0 THEN $COL_TRACK_NUMBER ELSE 999999 END ASC, $COL_TITLE COLLATE NOCASE ASC", null)
+        cursor.use { c ->
+            val songs = ArrayList<Song>()
+            val idx = SongColumnIndices(c)
+            while (c.moveToNext()) {
+                val rawAlbum = if (idx.album != -1) c.getString(idx.album) ?: "" else ""
+                val albumArtist = if (idx.albumArtist != -1) c.getString(idx.albumArtist) ?: "" else ""
+                val folderPath = if (idx.folderPath != -1) c.getString(idx.folderPath) ?: "" else ""
+
+                val effectiveAlbum = com.travelingtunes.app.core.media.FolderUtils.resolveAlbumName(rawAlbum, folderPath)
+                val albumGroupFolder = com.travelingtunes.app.core.media.FolderUtils.parseFolderAndDisc(folderPath).albumFolder
+                val folderName = com.travelingtunes.app.core.media.FolderUtils.getFolderName(albumGroupFolder)
+                val effectiveArtist = albumArtist.ifBlank { folderName }
+
+                val groupPath = albumGroupFolder.ifBlank { folderName }.lowercase().trim()
+                val artistPart = effectiveArtist.lowercase().trim()
+                val albumPart = effectiveAlbum.lowercase().trim()
+                val key = "$groupPath|$artistPart|$albumPart"
+
+                if (key == albumKey) {
+                    songs.add(cursorToSong(c, idx))
+                }
+            }
+            songs
+        }
     }
 
     suspend fun getAllSongs(): List<Song> = withContext(Dispatchers.IO) {
@@ -542,32 +582,81 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
     }
 
     suspend fun getAllAlbumsWithArtInfo(): List<AlbumArtBrowserInfo> = withContext(Dispatchers.IO) {
-        val allSongs = getAllSongs()
-        val groups = allSongs.groupBy { it.albumKey }
-        groups.values.map { songs ->
-            val sample = songs.first()
-            var artUri = songs.mapNotNull { it.artworkUri }.firstOrNull()
-            var type = classifyArtworkType(artUri)
-            if (type == ArtworkType.MISSING) {
-                val mmr = android.media.MediaMetadataRetriever()
-                try {
-                    mmr.setDataSource(context, sample.contentUri)
-                    if (mmr.embeddedPicture != null) {
-                        type = ArtworkType.EMBEDDED
-                    }
-                } catch (_: Exception) {
-                } finally {
-                    try { mmr.release() } catch (_: Exception) {}
+        val db = readableDatabase
+        val cursor = db.rawQuery("SELECT $COL_ALBUM, $COL_ARTIST, $COL_ALBUM_ARTIST, $COL_FOLDER_PATH, $COL_ARTWORK_URI, $COL_CONTENT_URI FROM $TABLE_SONGS", null)
+        cursor.use { c ->
+            val idxAlbum = c.getColumnIndex(COL_ALBUM)
+            val idxArtist = c.getColumnIndex(COL_ARTIST)
+            val idxAlbumArtist = c.getColumnIndex(COL_ALBUM_ARTIST)
+            val idxFolderPath = c.getColumnIndex(COL_FOLDER_PATH)
+            val idxArtworkUri = c.getColumnIndex(COL_ARTWORK_URI)
+            val idxContentUri = c.getColumnIndex(COL_CONTENT_URI)
+
+            class AlbumArtData(
+                val effectiveAlbum: String,
+                val effectiveArtist: String,
+                var count: Int = 0,
+                var artworkUri: Uri? = null,
+                var contentUri: Uri? = null
+            )
+
+            val albumMap = LinkedHashMap<String, AlbumArtData>()
+            while (c.moveToNext()) {
+                val rawAlbum = if (idxAlbum != -1) c.getString(idxAlbum) ?: "" else ""
+                val artist = if (idxArtist != -1) c.getString(idxArtist) ?: "" else ""
+                val albumArtist = if (idxAlbumArtist != -1) c.getString(idxAlbumArtist) ?: "" else ""
+                val folderPath = if (idxFolderPath != -1) c.getString(idxFolderPath) ?: "" else ""
+                val artworkUriStr = if (idxArtworkUri != -1) c.getString(idxArtworkUri) else null
+                val contentUriStr = if (idxContentUri != -1) c.getString(idxContentUri) ?: "" else ""
+
+                val effectiveAlbum = com.travelingtunes.app.core.media.FolderUtils.resolveAlbumName(rawAlbum, folderPath)
+                val albumGroupFolder = com.travelingtunes.app.core.media.FolderUtils.parseFolderAndDisc(folderPath).albumFolder
+                val folderName = com.travelingtunes.app.core.media.FolderUtils.getFolderName(albumGroupFolder)
+                val effectiveArtist = albumArtist.ifBlank { artist.ifBlank { folderName } }
+
+                val groupPath = albumGroupFolder.ifBlank { folderName }.lowercase().trim()
+                val artistPart = effectiveArtist.lowercase().trim()
+                val albumPart = effectiveAlbum.lowercase().trim()
+                val albumKey = "$groupPath|$artistPart|$albumPart"
+
+                var entry = albumMap[albumKey]
+                if (entry == null) {
+                    entry = AlbumArtData(effectiveAlbum, effectiveArtist)
+                    albumMap[albumKey] = entry
+                }
+                entry.count++
+                if (entry.artworkUri == null && !artworkUriStr.isNullOrBlank()) {
+                    entry.artworkUri = artworkUriStr.toUri()
+                }
+                if (entry.contentUri == null && contentUriStr.isNotBlank()) {
+                    entry.contentUri = contentUriStr.toUri()
                 }
             }
-            AlbumArtBrowserInfo(
-                album = sample.effectiveAlbum,
-                artist = sample.effectiveAlbumArtist,
-                songCount = songs.size,
-                artworkUri = artUri,
-                artType = type
-            )
-        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.album })
+
+            albumMap.values.map { entry ->
+                val artUri = entry.artworkUri
+                var type = classifyArtworkType(artUri)
+                if (type == ArtworkType.MISSING && entry.contentUri != null) {
+                    val mmr = android.media.MediaMetadataRetriever()
+                    try {
+                        mmr.setDataSource(context, entry.contentUri)
+                        if (mmr.embeddedPicture != null) {
+                            type = ArtworkType.EMBEDDED
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        try { mmr.release() } catch (_: Exception) {}
+                    }
+                }
+                AlbumArtBrowserInfo(
+                    album = entry.effectiveAlbum,
+                    artist = entry.effectiveArtist,
+                    songCount = entry.count,
+                    artworkUri = artUri,
+                    artType = type
+                )
+            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.album })
+        }
     }
 
     @Suppress("unused", "UNUSED_PARAMETER")
@@ -609,18 +698,60 @@ class MusicDatabase(private val context: Context) : SQLiteOpenHelper(context, DA
     }
 
     suspend fun getAlbums(): List<AlbumInfo> = withContext(Dispatchers.IO) {
-        val allSongs = getAllSongs()
-        val groups = allSongs.groupBy { it.albumKey }
-        groups.values.map { songs ->
-            val sample = songs.first()
-            val artworkUri = songs.mapNotNull { it.artworkUri }.firstOrNull()
-            AlbumInfo(
-                name = sample.effectiveAlbum,
-                artist = sample.effectiveAlbumArtist,
-                songCount = songs.size,
-                artworkUri = artworkUri
+        val db = readableDatabase
+        val cursor = db.rawQuery("SELECT $COL_ALBUM, $COL_ARTIST, $COL_ALBUM_ARTIST, $COL_FOLDER_PATH, $COL_ARTWORK_URI FROM $TABLE_SONGS", null)
+        cursor.use { c ->
+            val idxAlbum = c.getColumnIndex(COL_ALBUM)
+            val idxArtist = c.getColumnIndex(COL_ARTIST)
+            val idxAlbumArtist = c.getColumnIndex(COL_ALBUM_ARTIST)
+            val idxFolderPath = c.getColumnIndex(COL_FOLDER_PATH)
+            val idxArtworkUri = c.getColumnIndex(COL_ARTWORK_URI)
+
+            class AlbumData(
+                val name: String,
+                val artist: String,
+                var count: Int = 0,
+                var artworkUri: Uri? = null
             )
-        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+
+            val albumMap = LinkedHashMap<String, AlbumData>()
+            while (c.moveToNext()) {
+                val rawAlbum = if (idxAlbum != -1) c.getString(idxAlbum) ?: "" else ""
+                val artist = if (idxArtist != -1) c.getString(idxArtist) ?: "" else ""
+                val albumArtist = if (idxAlbumArtist != -1) c.getString(idxAlbumArtist) ?: "" else ""
+                val folderPath = if (idxFolderPath != -1) c.getString(idxFolderPath) ?: "" else ""
+                val artworkUriStr = if (idxArtworkUri != -1) c.getString(idxArtworkUri) else null
+
+                val effectiveAlbum = com.travelingtunes.app.core.media.FolderUtils.resolveAlbumName(rawAlbum, folderPath)
+                val albumGroupFolder = com.travelingtunes.app.core.media.FolderUtils.parseFolderAndDisc(folderPath).albumFolder
+                val folderName = com.travelingtunes.app.core.media.FolderUtils.getFolderName(albumGroupFolder)
+                val effectiveArtist = albumArtist.ifBlank { artist.ifBlank { folderName } }
+
+                val groupPath = albumGroupFolder.ifBlank { folderName }.lowercase().trim()
+                val artistPart = effectiveArtist.lowercase().trim()
+                val albumPart = effectiveAlbum.lowercase().trim()
+                val albumKey = "$groupPath|$artistPart|$albumPart"
+
+                var entry = albumMap[albumKey]
+                if (entry == null) {
+                    entry = AlbumData(effectiveAlbum, effectiveArtist)
+                    albumMap[albumKey] = entry
+                }
+                entry.count++
+                if (entry.artworkUri == null && !artworkUriStr.isNullOrBlank()) {
+                    entry.artworkUri = artworkUriStr.toUri()
+                }
+            }
+
+            albumMap.values.map {
+                AlbumInfo(
+                    name = it.name,
+                    artist = it.artist,
+                    songCount = it.count,
+                    artworkUri = it.artworkUri
+                )
+            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        }
     }
 
     suspend fun getGenres(): List<String> = withContext(Dispatchers.IO) {
